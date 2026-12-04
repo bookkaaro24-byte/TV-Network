@@ -8,6 +8,14 @@ import React, { useRef, useEffect, useState } from 'react';
 import Hls from 'hls.js';
 import { useBroadcast } from '../context/BroadcastContext';
 import { SAMPLE_STREAMS } from '../data/mockBroadcastData';
+import { DEFAULT_AD_VIDEO_URL, isInvalidOrSlateAdUrl } from '../data/adInventory';
+import { ChannelStatusBadge } from './ChannelStatusBadge';
+import {
+  attachSmoothAbrStallGuard,
+  createAdaptiveHlsConfig,
+  createMediaErrorRecoveryHandler,
+  resetVideoElementForHls,
+} from '../utils/hlsConfig';
 import {
   Play,
   Pause,
@@ -33,6 +41,8 @@ export const BroadcastPlayer: React.FC = () => {
     selectedVodProgram,
     channels,
     setActiveChannelId,
+    getChannelPlayoutHealth,
+    reportChannelHealth,
   } = useBroadcast();
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -46,8 +56,20 @@ export const BroadcastPlayer: React.FC = () => {
   // Active program depending on mode
   const currentShow = viewingMode === 'linear' ? playout.currentProgram : selectedVodProgram;
 
+  // Commercial break awareness
+  const isAdBreakActive = Boolean(viewingMode === 'linear' && playout.activeAdBreak);
+  const activeAdStreamUrl = isAdBreakActive
+    ? isInvalidOrSlateAdUrl(playout.activeAdBreak?.adCreativeUrl)
+      ? DEFAULT_AD_VIDEO_URL
+      : playout.activeAdBreak!.adCreativeUrl!
+    : '';
+
   // Stream URL calculation
-  const streamUrl = viewingMode === 'linear' ? playout.activeStreamUrl : selectedVodProgram?.streamUrl || '';
+  const streamUrl = isAdBreakActive
+    ? activeAdStreamUrl
+    : viewingMode === 'linear'
+    ? playout.activeStreamUrl
+    : selectedVodProgram?.streamUrl || '';
 
   // Setup Video Playback & HLS instance
   useEffect(() => {
@@ -63,13 +85,19 @@ export const BroadcastPlayer: React.FC = () => {
     const isHlsStream = streamUrl.includes('.m3u8');
 
     if (isHlsStream && Hls.isSupported()) {
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: true,
-        backBufferLength: 90,
-      });
+      resetVideoElementForHls(video);
+      const hls = new Hls(createAdaptiveHlsConfig({ mode: 'single' }));
 
       hlsRef.current = hls;
+      attachSmoothAbrStallGuard(hls, video);
+      const handleMediaRecovery = createMediaErrorRecoveryHandler(() => {
+        hlsRef.current = null;
+        if (videoRef.current) {
+          videoRef.current.src = SAMPLE_STREAMS.UNIVERSAL_FALLBACK_MP4;
+          videoRef.current.load();
+          videoRef.current.play().catch(() => {});
+        }
+      });
       hls.loadSource(streamUrl);
       hls.attachMedia(video);
 
@@ -93,13 +121,18 @@ export const BroadcastPlayer: React.FC = () => {
 
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (data.fatal) {
+          reportChannelHealth(activeChannel.channelId, {
+            status: 'ERROR',
+            rawHealth: 'error',
+            reason: data.details || 'HLS fatal playback error',
+          });
           switch (data.type) {
             case Hls.ErrorTypes.NETWORK_ERROR:
               if (data.details === 'manifestLoadError' || data.details === 'manifestLoadTimeOut') {
                 console.warn('[BroadcastPlayer] Manifest load failed, falling back to backup stream');
                 hls.destroy();
                 if (videoRef.current) {
-                  videoRef.current.src = SAMPLE_STREAMS.SPORTS_LIVE;
+                  videoRef.current.src = SAMPLE_STREAMS.UNIVERSAL_FALLBACK_MP4;
                   videoRef.current.load();
                   videoRef.current.play().catch(() => {});
                 }
@@ -108,7 +141,7 @@ export const BroadcastPlayer: React.FC = () => {
               }
               break;
             case Hls.ErrorTypes.MEDIA_ERROR:
-              hls.recoverMediaError();
+              handleMediaRecovery(hls, videoRef.current, data.details);
               break;
             default:
               hls.destroy();
@@ -123,8 +156,10 @@ export const BroadcastPlayer: React.FC = () => {
       });
     } else {
       // Direct MP4 / HTML5 native playback
+      video.dataset.adFallbackApplied = '';
+      video.loop = isAdBreakActive;
       video.src = streamUrl;
-      if (playout.isPlaying) {
+      if (playout.isPlaying || isAdBreakActive) {
         video.play().catch(() => {
           playout.setIsMuted(true);
           video.muted = true;
@@ -191,13 +226,36 @@ export const BroadcastPlayer: React.FC = () => {
         className="w-full h-full object-contain bg-black"
         playsInline
         onWaiting={() => playout.reportBufferStall(true)}
-        onPlaying={() => playout.reportBufferStall(false)}
+        onPlaying={() => {
+          playout.reportBufferStall(false);
+          reportChannelHealth(activeChannel.channelId, {
+            status: 'ON AIR',
+            rawHealth: 'optimal',
+            reason: 'Live stream playing',
+          });
+        }}
         onTimeUpdate={(e) => playout.reportPlaybackTick(e.currentTarget.currentTime)}
         onError={() => {
-          if (videoRef.current) {
-            videoRef.current.src = SAMPLE_STREAMS.UNIVERSAL_FALLBACK_MP4;
-            videoRef.current.load();
-            videoRef.current.play().catch(() => {});
+          const v = videoRef.current;
+          if (isAdBreakActive && v && v.dataset.adFallbackApplied !== '1') {
+            v.dataset.adFallbackApplied = '1';
+            v.src = DEFAULT_AD_VIDEO_URL;
+            v.load();
+            v.play().catch(() => {
+              v.muted = true;
+              v.play().catch(() => {});
+            });
+            return;
+          }
+          reportChannelHealth(activeChannel.channelId, {
+            status: 'ERROR',
+            rawHealth: 'error',
+            reason: 'Video playback error — engaging failover',
+          });
+          if (v) {
+            v.src = SAMPLE_STREAMS.UNIVERSAL_FALLBACK_MP4;
+            v.load();
+            v.play().catch(() => {});
           }
         }}
       />
@@ -205,6 +263,13 @@ export const BroadcastPlayer: React.FC = () => {
       {/* Top HUD Bug (Always visible during broadcast) */}
       <div className="absolute top-4 left-4 right-4 flex items-center justify-between pointer-events-none z-30">
         <div className="flex items-center gap-2">
+          {activeChannel.logoUrl && (
+            <img
+              src={activeChannel.logoUrl}
+              alt={activeChannel.channelName}
+              className="h-9 w-auto max-w-[92px] rounded-md object-contain bg-black/75 border border-white/25 shadow-lg shrink-0"
+            />
+          )}
           {viewingMode === 'linear' ? (
             <div className="flex items-center gap-2 bg-slate-950/85 backdrop-blur-md px-3 py-1.5 rounded border border-slate-700/80 text-xs">
               <span className="w-2 h-2 rounded-full bg-red-600 animate-pulse" />
@@ -369,19 +434,30 @@ export const BroadcastPlayer: React.FC = () => {
             {/* Channel Quick Tabs (Linear Mode) */}
             {viewingMode === 'linear' && (
               <div className="hidden sm:flex items-center gap-1 ml-2 bg-slate-900/90 p-0.5 rounded border border-slate-800 text-xs">
-                {channels.map((ch) => (
-                  <button
-                    key={ch.channelId}
-                    onClick={() => setActiveChannelId(ch.channelId)}
-                    className={`px-2.5 py-1 rounded font-medium transition-colors ${
-                      ch.channelId === activeChannel.channelId
-                        ? 'bg-slate-800 text-white font-semibold'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    CH {ch.channelNumber}
-                  </button>
-                ))}
+                {channels.map((ch) => {
+                  const health = getChannelPlayoutHealth(ch.channelId);
+                  const isActive = ch.channelId === activeChannel.channelId;
+                  return (
+                    <button
+                      key={ch.channelId}
+                      onClick={() => setActiveChannelId(ch.channelId)}
+                      title={`${ch.channelName} (${health.status}${health.reason ? `: ${health.reason}` : ''})`}
+                      className={`px-2 py-1 rounded font-medium transition-colors flex items-center gap-1.5 ${
+                        isActive
+                          ? 'bg-slate-800 text-white font-semibold'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <ChannelStatusBadge
+                        status={health.status}
+                        rawHealth={health.rawHealth}
+                        reason={health.reason}
+                        dotOnly
+                      />
+                      <span>CH {ch.channelNumber}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -389,7 +465,7 @@ export const BroadcastPlayer: React.FC = () => {
           {/* Center: Current Show Title */}
           <div className="hidden md:flex flex-col items-center text-center max-w-md truncate">
             <span className="text-xs font-semibold text-white truncate">
-              {currentShow?.title || 'Apex Playout Stream'}
+              {currentShow?.title || 'Book Kaaro Playout Stream'}
             </span>
             <span className="text-[11px] text-slate-400 truncate">
               {currentShow?.category} · {currentShow?.hostOrTeams}

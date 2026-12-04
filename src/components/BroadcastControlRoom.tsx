@@ -9,6 +9,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useBroadcast } from '../context/BroadcastContext';
+import { saveMediaToStorage, updateStoredMediaServerUrl } from '../services/mediaStorageService';
 import { SCTE35CommandType, SCTE35SegmentationType } from '../types/broadcast';
 import {
   X,
@@ -48,6 +49,10 @@ import {
   Download,
   Globe,
   FolderOpen,
+  Building2,
+  Server,
+  KeyRound,
+  Lock,
 } from 'lucide-react';
 import { HlsDiagnosticsPanel } from './HlsDiagnosticsPanel';
 import { Scte35CueDebugger } from './Scte35CueDebugger';
@@ -59,7 +64,10 @@ import { SrtLatencyJitterPanel } from './SrtLatencyJitterPanel';
 import { VideoStitcherPanel } from './VideoStitcherPanel';
 import { StudioWebSocketPanel } from './StudioWebSocketPanel';
 import { CodecDiagnosticsPanel } from './CodecDiagnosticsPanel';
-import { SAMPLE_STREAMS } from '../data/mockBroadcastData';
+import { TvAdAndLogStudio } from './TvAdAndLogStudio';
+import { CableOperatorManager } from './CableOperatorManager';
+import { CablePlatformSuite } from './CablePlatformSuite';
+import { SAMPLE_STREAMS, OWN_CHANNEL_IDS } from '../data/mockBroadcastData';
 
 export const BroadcastControlRoom: React.FC = () => {
   const {
@@ -80,6 +88,11 @@ export const BroadcastControlRoom: React.FC = () => {
     setIsLiveStudioOpen,
     controlRoomInitialTab,
     setControlRoomInitialTab,
+    clearChannelError,
+    smartFailover,
+    setSmartFailoverConfig,
+    triggerManualFailover,
+    restoreFromFailover,
   } = useBroadcast();
 
   // Dock mode: 'side-dock' (visible on right side while player stays visible!), 'modal' (centered), or 'fullscreen'
@@ -87,6 +100,11 @@ export const BroadcastControlRoom: React.FC = () => {
 
   // Tab navigation inside Control Room
   const [activeTab, setActiveTab] = useState<
+    | 'operator-network'
+    | 'cas-bouquets'
+    | 'transcode-cluster'
+    | 'ssai-packager'
+    | 'broadcaster-drm'
     | 'obs-switcher'
     | 'switcher-websocket'
     | 'multiview'
@@ -102,6 +120,7 @@ export const BroadcastControlRoom: React.FC = () => {
     | 'checklist'
     | 'iptv-export'
     | 'usb-storage'
+    | 'ad-engine-log'
   >('obs-switcher');
 
   // Sync initial tab requested from other components (e.g. YouTube & OBS Settings button)
@@ -119,6 +138,7 @@ export const BroadcastControlRoom: React.FC = () => {
   const [audioBitrate, setAudioBitrate] = useState<'192' | '256'>('256');
   const [showStreamKey, setShowStreamKey] = useState<boolean>(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [iptvChannelSearch, setIptvChannelSearch] = useState<string>('');
 
   const streamServerUrl =
     protocol === 'srt'
@@ -239,6 +259,108 @@ export const BroadcastControlRoom: React.FC = () => {
 
           {/* Switcher Menu Categories */}
           <div className="p-2 space-y-4 flex-1 overflow-y-auto">
+            {/* GROUP 0: WHITE-LABEL CABLE OPERATOR & 10 OWN CHANNELS */}
+            <div className="space-y-1">
+              <div className="px-2 text-[10px] font-mono uppercase tracking-wider text-cyan-400 font-bold flex items-center justify-between">
+                <span>CABLE NETWORK</span>
+                <span className="text-[9px] text-cyan-300">RESELLER</span>
+              </div>
+              <button
+                onClick={() => setActiveTab('operator-network')}
+                className={`w-full px-2.5 py-2 rounded-lg text-xs font-medium flex items-center justify-between transition-all text-left ${
+                  activeTab === 'operator-network'
+                    ? 'bg-cyan-600 text-white shadow-md'
+                    : 'text-slate-200 bg-cyan-950/30 border border-cyan-500/30 hover:bg-cyan-950/60'
+                }`}
+              >
+                <div className="flex items-center gap-2 truncate">
+                  <Building2 className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'operator-network' ? 'text-white' : 'text-cyan-400'}`} />
+                  <span className="truncate">White-Label &amp; 10 Channels</span>
+                </div>
+                <span className={`text-[9px] px-1.5 py-0.2 rounded font-mono font-bold ${
+                  activeTab === 'operator-network' ? 'bg-black/30 text-white' : 'bg-cyan-950 text-cyan-300 border border-cyan-700'
+                }`}>
+                  10 CH
+                </span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab('cas-bouquets')}
+                className={`w-full px-2.5 py-2 rounded-lg text-xs font-medium flex items-center justify-between transition-all text-left ${
+                  activeTab === 'cas-bouquets'
+                    ? 'bg-cyan-600 text-white shadow-md'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-900/80'
+                }`}
+              >
+                <div className="flex items-center gap-2 truncate">
+                  <Lock className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'cas-bouquets' ? 'text-white' : 'text-amber-400'}`} />
+                  <span className="truncate">Subscribers &amp; CAS</span>
+                </div>
+                <span className={`text-[9px] px-1.5 py-0.2 rounded font-mono font-bold ${
+                  activeTab === 'cas-bouquets' ? 'bg-black/30 text-white' : 'bg-amber-950 text-amber-300 border border-amber-800'
+                }`}>
+                  ₹49+
+                </span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab('transcode-cluster')}
+                className={`w-full px-2.5 py-2 rounded-lg text-xs font-medium flex items-center justify-between transition-all text-left ${
+                  activeTab === 'transcode-cluster'
+                    ? 'bg-cyan-600 text-white shadow-md'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-900/80'
+                }`}
+              >
+                <div className="flex items-center gap-2 truncate">
+                  <Server className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'transcode-cluster' ? 'text-white' : 'text-cyan-400'}`} />
+                  <span className="truncate">100-CH Transcode Cluster</span>
+                </div>
+                <span className={`text-[9px] px-1.5 py-0.2 rounded font-mono font-bold ${
+                  activeTab === 'transcode-cluster' ? 'bg-black/30 text-white' : 'bg-cyan-950 text-cyan-300 border border-cyan-800'
+                }`}>
+                  4 NODES
+                </span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab('ssai-packager')}
+                className={`w-full px-2.5 py-2 rounded-lg text-xs font-medium flex items-center justify-between transition-all text-left ${
+                  activeTab === 'ssai-packager'
+                    ? 'bg-cyan-600 text-white shadow-md'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-900/80'
+                }`}
+              >
+                <div className="flex items-center gap-2 truncate">
+                  <Scissors className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'ssai-packager' ? 'text-white' : 'text-amber-400'}`} />
+                  <span className="truncate">SSAI / SCTE-35 Stitcher</span>
+                </div>
+                <span className={`text-[9px] px-1.5 py-0.2 rounded font-mono font-bold ${
+                  activeTab === 'ssai-packager' ? 'bg-black/30 text-white' : 'bg-amber-950 text-amber-300 border border-amber-800'
+                }`}>
+                  QAM/STB
+                </span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab('broadcaster-drm')}
+                className={`w-full px-2.5 py-2 rounded-lg text-xs font-medium flex items-center justify-between transition-all text-left ${
+                  activeTab === 'broadcaster-drm'
+                    ? 'bg-cyan-600 text-white shadow-md'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-900/80'
+                }`}
+              >
+                <div className="flex items-center gap-2 truncate">
+                  <KeyRound className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'broadcaster-drm' ? 'text-white' : 'text-emerald-400'}`} />
+                  <span className="truncate">Broadcaster IRD &amp; DRM</span>
+                </div>
+                <span className={`text-[9px] px-1.5 py-0.2 rounded font-mono font-bold ${
+                  activeTab === 'broadcaster-drm' ? 'bg-black/30 text-white' : 'bg-emerald-950 text-emerald-300 border border-emerald-800'
+                }`}>
+                  CENC
+                </span>
+              </button>
+            </div>
+
             {/* GROUP 1: SCENES & COMPOSITION */}
             <div className="space-y-1">
               <div className="px-2 text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold flex items-center justify-between">
@@ -456,6 +578,25 @@ export const BroadcastControlRoom: React.FC = () => {
               </div>
 
               <button
+                onClick={() => setActiveTab('ad-engine-log')}
+                className={`w-full px-2.5 py-2 rounded-lg text-xs font-medium flex items-center justify-between transition-all text-left ${
+                  activeTab === 'ad-engine-log'
+                    ? 'bg-red-600 text-white shadow-md'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-900/80'
+                }`}
+              >
+                <div className="flex items-center gap-2 truncate">
+                  <Tv className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'ad-engine-log' ? 'text-white' : 'text-red-400'}`} />
+                  <span className="truncate">Ad Engine, TV Logo &amp; Log</span>
+                </div>
+                <span className={`text-[9px] px-1.5 py-0.2 rounded font-mono font-bold ${
+                  activeTab === 'ad-engine-log' ? 'bg-black/30 text-white' : 'bg-red-950 text-red-300 border border-red-800'
+                }`}>
+                  ON AIR
+                </span>
+              </button>
+
+              <button
                 onClick={() => setActiveTab('video-stitcher')}
                 className={`w-full px-2.5 py-2 rounded-lg text-xs font-medium flex items-center justify-between transition-all text-left ${
                   activeTab === 'video-stitcher'
@@ -555,6 +696,15 @@ export const BroadcastControlRoom: React.FC = () => {
 
         {/* Right Active Viewport Panel */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6 bg-[#0a0e1a]">
+          {/* TAB: WHITE-LABEL CABLE OPERATOR & 10 OWN CHANNELS HUB */}
+          {activeTab === 'operator-network' && <CableOperatorManager />}
+
+          {/* TABS: COMMERCIAL 100-CHANNEL OPERATOR PLATFORM SUITE */}
+          {activeTab === 'cas-bouquets' && <CablePlatformSuite initialSection="cas" />}
+          {activeTab === 'transcode-cluster' && <CablePlatformSuite initialSection="cluster" />}
+          {activeTab === 'ssai-packager' && <CablePlatformSuite initialSection="ssai" />}
+          {activeTab === 'broadcaster-drm' && <CablePlatformSuite initialSection="licensing" />}
+
           {/* TAB: STUDIO SCENE SWITCHER & SOURCE MIXER */}
           {activeTab === 'obs-switcher' && <ObsSceneSwitcherPanel />}
 
@@ -566,6 +716,9 @@ export const BroadcastControlRoom: React.FC = () => {
 
         {/* TAB: REAL-TIME SRT LATENCY & JITTER SPARKLINE */}
         {activeTab === 'srt-telemetry' && <SrtLatencyJitterPanel />}
+
+        {/* TAB: TV CHANNEL AD ENGINE, SCREEN GRAPHICS, CHANNEL LOGO & LOG */}
+        {activeTab === 'ad-engine-log' && <TvAdAndLogStudio />}
 
         {/* TAB: VIDEO STITCHER API & SSAI ENGINE */}
         {activeTab === 'video-stitcher' && <VideoStitcherPanel />}
@@ -626,13 +779,13 @@ export const BroadcastControlRoom: React.FC = () => {
                     onClick={() =>
                       playout.triggerHotSwitch(
                         true,
-                        'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8'
+                        '/master_broadcast_feed.mp4'
                       )
                     }
                     className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-md border border-slate-700 transition-colors"
-                    title="Test with Mux VOD / HLS Sample Test URL"
+                    title="Test with 1080p60 Master Playout Feed"
                   >
-                    Test Mux HLS Feed
+                    Test Master Playout Feed
                   </button>
 
                   <div className="text-xs font-mono text-slate-400 bg-slate-900 px-3 py-2 rounded border border-slate-800">
@@ -657,13 +810,13 @@ export const BroadcastControlRoom: React.FC = () => {
 
                   <div className="flex items-center gap-2 pt-1">
                     <button
-                      onClick={() => playout.triggerManualAdBreak(15)}
+                      onClick={() => injectScte35Cue({ durationSeconds: 15 })}
                       className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded transition-colors"
                     >
                       Inject 15s Ad Break
                     </button>
                     <button
-                      onClick={() => playout.triggerManualAdBreak(30)}
+                      onClick={() => injectScte35Cue({ durationSeconds: 30 })}
                       className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded transition-colors"
                     >
                       Inject 30s Ad Break
@@ -691,19 +844,118 @@ export const BroadcastControlRoom: React.FC = () => {
                     Simulates upstream encoder packet loss. Watchdog triggers automatic secondary line cutover.
                   </p>
 
-                  <div className="flex items-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
                     <button
-                      onClick={playout.triggerStreamTimeoutSimulation}
+                      onClick={() => {
+                        playout.triggerStreamTimeoutSimulation();
+                        if (smartFailover.enabled) {
+                          triggerManualFailover('Simulated signal drop — Smart Failover cutover engaged');
+                        }
+                      }}
                       className="px-3 py-1.5 bg-red-900/60 hover:bg-red-800 text-red-200 border border-red-700/60 text-xs font-medium rounded transition-colors"
                     >
                       Simulate Signal Drop
                     </button>
                     <button
-                      onClick={playout.recoverStream}
+                      onClick={() => {
+                        playout.recoverStream();
+                        clearChannelError(activeChannel.channelId);
+                        if (smartFailover.isFailoverActive) {
+                          restoreFromFailover();
+                        }
+                      }}
                       className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded transition-colors"
                     >
                       Force Reset Signal
                     </button>
+                  </div>
+
+                  {/* Automated Smart Failover Policy Controls */}
+                  <div className="pt-3 mt-2 border-t border-slate-800/90 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[11px] font-bold text-cyan-300 uppercase tracking-wider flex items-center gap-1.5">
+                          <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
+                          <span>Automated Smart Failover</span>
+                          <span
+                            className={`text-[9px] px-1.5 py-0.5 rounded font-mono ${
+                              smartFailover.isFailoverActive
+                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                : smartFailover.enabled
+                                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                : 'bg-slate-800 text-slate-400 border border-slate-700'
+                            }`}
+                          >
+                            {smartFailover.isFailoverActive
+                              ? 'FAILOVER ON AIR'
+                              : smartFailover.enabled
+                              ? 'ARMED (22s PROBE)'
+                              : 'DISABLED'}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-400 mt-0.5">
+                          Proactively monitors active stream health and auto-switches on errors or &gt;7s stalls.
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setSmartFailoverConfig({ enabled: !smartFailover.enabled })}
+                        className={`px-2.5 py-1 rounded text-[11px] font-bold border transition-colors shrink-0 ${
+                          smartFailover.enabled
+                            ? 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border-emerald-500/50'
+                            : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
+                        }`}
+                      >
+                        {smartFailover.enabled ? 'Enabled' : 'Disabled'}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[10px] font-mono text-slate-400 uppercase">Backup Mode:</span>
+                      <button
+                        type="button"
+                        onClick={() => setSmartFailoverConfig({ backupType: 'backup_feed' })}
+                        className={`px-2.5 py-1 rounded text-[11px] font-semibold border transition-colors ${
+                          smartFailover.backupType === 'backup_feed'
+                            ? 'bg-blue-600 text-white border-blue-500'
+                            : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
+                        }`}
+                      >
+                        Backup Loop Feed
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSmartFailoverConfig({ backupType: 'technical_slate' })}
+                        className={`px-2.5 py-1 rounded text-[11px] font-semibold border transition-colors ${
+                          smartFailover.backupType === 'technical_slate'
+                            ? 'bg-amber-600 text-white border-amber-500'
+                            : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
+                        }`}
+                      >
+                        Technical Difficulties Slate
+                      </button>
+
+                      {smartFailover.isFailoverActive ? (
+                        <button
+                          type="button"
+                          onClick={restoreFromFailover}
+                          className="ml-auto px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded transition-colors"
+                        >
+                          Restore Primary Now
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            triggerManualFailover('Operator triggered Smart Failover test')
+                          }
+                          className="ml-auto px-2.5 py-1 bg-amber-600/30 hover:bg-amber-600/50 text-amber-200 border border-amber-500/40 text-[11px] font-semibold rounded transition-colors"
+                        >
+                          Test Cutover
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -868,7 +1120,7 @@ export const BroadcastControlRoom: React.FC = () => {
                   </h4>
                 </div>
                 <p className="text-xs text-amber-200/90 leading-relaxed">
-                  To broadcast live sports feeds from stadium/field locations directly into your cloud playout switcher, follow this setup in your external switcher or hardware encoder (vMix, Studio Switcher, Teradek, Blackmagic). Configured specifically for low-latency ingest into the Apex Network switcher.
+                  To broadcast live sports feeds from stadium/field locations directly into your cloud playout switcher, follow this setup in your external switcher or hardware encoder (vMix, Studio Switcher, Teradek, Blackmagic). Configured specifically for low-latency ingest into the Book Kaaro TV Network switcher.
                 </p>
               </div>
 
@@ -1401,6 +1653,61 @@ export const BroadcastControlRoom: React.FC = () => {
                       {copiedField === 'm3u_url' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                     </button>
                   </div>
+
+                  {/* Kodi / VLC M3U8 Regional & Sports Presets */}
+                  <div className="pt-1.5 space-y-1.5">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                      Kodi / M3U8 Quick Presets (India, Hindi &amp; Sports):
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        {
+                          id: 'kodi_in',
+                          label: 'India TV (.m3u8)',
+                          url:
+                            typeof window !== 'undefined'
+                              ? `${window.location.origin}/api/iptv/playlist.m3u?country=IN`
+                              : '/api/iptv/playlist.m3u?country=IN',
+                        },
+                        {
+                          id: 'kodi_hin',
+                          label: 'Hindi Main (.m3u8)',
+                          url:
+                            typeof window !== 'undefined'
+                              ? `${window.location.origin}/api/iptv/playlist.m3u?country=IN&language=HI`
+                              : '/api/iptv/playlist.m3u?country=IN&language=HI',
+                        },
+                        {
+                          id: 'kodi_in_sports',
+                          label: 'Indian Sports (.m3u8)',
+                          url:
+                            typeof window !== 'undefined'
+                              ? `${window.location.origin}/api/iptv/playlist.m3u?category=Sports&country=IN`
+                              : '/api/iptv/playlist.m3u?category=Sports&country=IN',
+                        },
+                        {
+                          id: 'kodi_freetv_in',
+                          label: 'Free-TV India (.m3u8)',
+                          url: 'https://cdn.jsdelivr.net/gh/Free-TV/IPTV@master/playlists/playlist_india.m3u8',
+                        },
+                      ].map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => copyToClipboard(preset.url, preset.id)}
+                          className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono text-cyan-300 flex items-center gap-1 transition-colors"
+                          title={`Copy ${preset.label} URL`}
+                        >
+                          {copiedField === preset.id ? (
+                            <Check className="w-3 h-3 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3 h-3 text-slate-400" />
+                          )}
+                          <span>{preset.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
                 {/* 2. Public Web TV Link */}
@@ -1413,19 +1720,19 @@ export const BroadcastControlRoom: React.FC = () => {
                     <span className="text-[10px] text-purple-400 font-mono font-bold">WEB AUDIENCE</span>
                   </div>
                   <p className="text-[11px] text-slate-400">
-                    Direct web link for viewers on PC, tablet, or mobile browser to stream the live channel with full TV player &amp; real-time ticker.
+                    Standalone multi-channel TV viewer link showing all {channels.length} channels live simultaneously with independent audio &amp; ticker.
                   </p>
                   <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-xl p-1.5 focus-within:border-emerald-500">
                     <input
                       type="text"
                       readOnly
-                      value={typeof window !== 'undefined' ? `${window.location.origin}/?view=public_tv&channel=${activeChannel.channelId}` : '/?view=public_tv'}
+                      value={typeof window !== 'undefined' ? `${window.location.origin}/?view=public_tv` : '/?view=public_tv'}
                       className="w-full bg-transparent px-2 text-xs font-mono text-emerald-300 focus:outline-none"
                     />
                     <button
                       onClick={() =>
                         copyToClipboard(
-                          typeof window !== 'undefined' ? `${window.location.origin}/?view=public_tv&channel=${activeChannel.channelId}` : '/?view=public_tv',
+                          typeof window !== 'undefined' ? `${window.location.origin}/?view=public_tv` : '/?view=public_tv',
                           'public_web_url'
                         )
                       }
@@ -1435,62 +1742,116 @@ export const BroadcastControlRoom: React.FC = () => {
                       {copiedField === 'public_web_url' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                     </button>
                   </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <a
+                      href="/?view=public_tv"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition-colors"
+                    >
+                      Open All Channels Live
+                    </a>
+                    <a
+                      href={`/?view=public_tv&channel=${activeChannel.channelId}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold transition-colors"
+                    >
+                      Open CH {activeChannel.channelNumber} Focus
+                    </a>
+                  </div>
                 </div>
               </div>
 
               {/* Active Channels Ingest & Playback Table */}
               <div className="bg-slate-950/80 rounded-2xl border border-slate-800 overflow-hidden shadow-lg">
-                <div className="px-5 py-3.5 bg-slate-900/80 border-b border-slate-800 flex items-center justify-between">
+                <div className="px-5 py-3.5 bg-slate-900/80 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
                   <h5 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
                     <Layers className="w-4 h-4 text-purple-400" />
                     <span>Included Active Broadcast Channels in Playlist</span>
                   </h5>
-                  <span className="text-[11px] font-mono text-slate-400">{channels.length} Total Feeds</span>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={iptvChannelSearch}
+                      onChange={(e) => setIptvChannelSearch(e.target.value)}
+                      placeholder="Filter CH #, name, category..."
+                      className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-purple-500 w-44"
+                    />
+                    <span className="text-[11px] font-mono text-slate-400">{channels.length} Total Feeds</span>
+                  </div>
                 </div>
 
-                <div className="divide-y divide-slate-800/80 text-xs">
-                  {channels.map((ch) => {
+                <div className="divide-y divide-slate-800/80 text-xs max-h-[420px] overflow-y-auto">
+                  {channels
+                    .filter((ch) => {
+                      const q = iptvChannelSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        ch.channelName.toLowerCase().includes(q) ||
+                        String(ch.channelNumber).includes(q) ||
+                        ch.callSign.toLowerCase().includes(q) ||
+                        (ch.category || '').toLowerCase().includes(q)
+                      );
+                    })
+                    .map((ch) => {
                     const currentProg = ch.programs?.find((p) => {
                       const now = Date.now();
                       return now >= p.startTime && now <= p.endTime;
                     }) || ch.programs?.[0];
 
-                    const feedUrl = currentProg?.streamUrl?.startsWith('http')
-                      ? currentProg.streamUrl
+                    const isFlagship = OWN_CHANNEL_IDS.includes(ch.channelId as any);
+                    const rawStream = isFlagship
+                      ? `/api/channels/${ch.channelId}/live.m3u8`
+                      : currentProg?.streamUrl || `/api/channels/${ch.channelId}/live.m3u8`;
+                    const feedUrl = rawStream.startsWith('http')
+                      ? rawStream
                       : typeof window !== 'undefined'
-                      ? `${window.location.origin}${currentProg?.streamUrl || '/master_broadcast_feed.mp4'}`
-                      : '/master_broadcast_feed.mp4';
+                      ? `${window.location.origin}${rawStream}`
+                      : rawStream;
 
                     return (
                       <div key={ch.channelId} className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-900/40 transition-colors">
-                        <div className="flex items-center gap-3">
-                          <span className="w-10 h-10 rounded-xl bg-purple-950/60 border border-purple-800/70 font-mono text-purple-300 font-bold flex items-center justify-center shrink-0">
-                            {ch.channelNumber}
-                          </span>
-                          <div>
+                        <div className="flex items-center gap-3 min-w-0">
+                          {ch.logoUrl ? (
+                            <img
+                              src={ch.logoUrl}
+                              alt={ch.channelName}
+                              className="w-10 h-10 rounded-xl bg-black border border-slate-800 object-contain shrink-0 p-0.5"
+                            />
+                          ) : (
+                            <span className="w-10 h-10 rounded-xl bg-purple-950/60 border border-purple-800/70 font-mono text-purple-300 font-bold flex items-center justify-center shrink-0">
+                              {ch.channelNumber}
+                            </span>
+                          )}
+                          <div className="min-w-0">
                             <div className="font-bold text-white flex items-center gap-2">
-                              <span>{ch.channelName}</span>
-                              <span className="text-[10px] font-mono text-slate-400 bg-slate-900 border border-slate-800 px-1.5 py-0.5 rounded">
+                              <span className="font-mono text-purple-300 text-[11px] shrink-0">CH {ch.channelNumber}</span>
+                              <span className="truncate">{ch.channelName}</span>
+                              <span className="text-[10px] font-mono text-slate-400 bg-slate-900 border border-slate-800 px-1.5 py-0.5 rounded shrink-0">
                                 {ch.callSign}
                               </span>
+                              <span className="text-[10px] font-mono text-cyan-300 bg-cyan-950/60 border border-cyan-800/70 px-1.5 py-0.5 rounded shrink-0">
+                                HLS .M3U8
+                              </span>
                             </div>
-                            <div className="text-[11px] text-slate-400 mt-0.5">
+                            <div className="text-[11px] text-slate-400 mt-0.5 truncate">
                               Current Program: <strong className="text-slate-300">{currentProg?.title || 'Continuous 24/7 Playout'}</strong>
                             </div>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 shrink-0">
                           <input
                             type="text"
                             readOnly
                             value={feedUrl}
-                            className="bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-[11px] font-mono text-slate-300 w-64 md:w-80 truncate focus:outline-none"
+                            className="bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-[11px] font-mono text-cyan-300 w-56 md:w-72 truncate focus:outline-none"
                           />
                           <button
                             onClick={() => copyToClipboard(feedUrl, `ch_${ch.channelId}`)}
                             className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg transition-colors"
-                            title="Copy Channel Feed URL"
+                            title="Copy Channel .M3U8 Feed URL"
                           >
                             {copiedField === `ch_${ch.channelId}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                           </button>
@@ -1560,11 +1921,20 @@ export const BroadcastControlRoom: React.FC = () => {
                       const input = document.createElement('input');
                       input.type = 'file';
                       input.accept = 'video/*,.mkv,.mp4,.mov,.ts,.webm';
-                      input.onchange = (e: any) => {
+                      input.onchange = async (e: any) => {
                         const file = e.target.files?.[0];
                         if (file) {
+                          const progId = `vod-usb-${Date.now()}`;
                           const blobUrl = URL.createObjectURL(file);
+                          // Persist raw Blob in IndexedDB immediately so reload/YouTube relay can always upload it
+                          void saveMediaToStorage(progId, file, {
+                            name: file.name,
+                            durationMinutes: 60,
+                          }).catch(() => {});
+
+                          // Assign immediately for zero-delay browser playback
                           assignVideoToChannel(activeChannel.channelId, {
+                            id: progId,
                             title: file.name,
                             streamUrl: blobUrl,
                             durationMinutes: 60,
@@ -1573,6 +1943,65 @@ export const BroadcastControlRoom: React.FC = () => {
                           }, true);
                           setViewingMode('linear');
                           setIsControlRoomOpen(false);
+
+                          // Background upload (3MB chunks for > 4MB) so YouTube relay & public links receive the exact file
+                          try {
+                            let uploadedUrl: string | undefined;
+                            if (file.size > 4 * 1024 * 1024) {
+                              const CHUNK_SIZE = 3 * 1024 * 1024;
+                              const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+                              const uploadId = `usb-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+                              for (let i = 0; i < totalChunks; i++) {
+                                const start = i * CHUNK_SIZE;
+                                const end = Math.min(file.size, start + CHUNK_SIZE);
+                                const formData = new FormData();
+                                formData.append('chunk', file.slice(start, end));
+                                formData.append('uploadId', uploadId);
+                                formData.append('chunkIndex', String(i));
+                                formData.append('totalChunks', String(totalChunks));
+                                formData.append('fileName', file.name);
+                                const chunkRes = await fetch('/api/upload-chunk', { method: 'POST', body: formData });
+                                if (chunkRes.ok) {
+                                  const chunkData = await chunkRes.json();
+                                  if (chunkData?.streamUrl) uploadedUrl = chunkData.streamUrl;
+                                }
+                              }
+                            } else {
+                              const formData = new FormData();
+                              formData.append('video', file);
+                              const upRes = await fetch('/api/upload', { method: 'POST', body: formData });
+                              if (upRes.ok) {
+                                const upData = await upRes.json();
+                                if (upData?.streamUrl) uploadedUrl = upData.streamUrl;
+                              }
+                            }
+
+                            if (uploadedUrl) {
+                              await updateStoredMediaServerUrl(progId, uploadedUrl).catch(() => {});
+                              assignVideoToChannel(activeChannel.channelId, {
+                                id: progId,
+                                title: file.name,
+                                streamUrl: blobUrl,
+                                serverStreamUrl: uploadedUrl,
+                                durationMinutes: 60,
+                                category: 'External USB Playout',
+                                description: `Direct memory broadcast from mounted disk (${(file.size / (1024 * 1024 * 1024)).toFixed(2)} GB).`,
+                              }, false);
+
+                              // If YouTube Live is currently running on this channel, hot-switch encoder to the synced file
+                              fetch('/api/stream/youtube/switch-channel', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                  channelId: activeChannel.channelId,
+                                  channelName: file.name,
+                                  sourceStreamUrl: uploadedUrl,
+                                }),
+                              }).catch(() => {});
+                            }
+                          } catch (err) {
+                            console.warn('USB background upload error:', err);
+                          }
                         }
                       };
                       input.click();
@@ -1626,8 +2055,8 @@ export const BroadcastControlRoom: React.FC = () => {
         <div className="bg-slate-950 px-4 sm:px-6 py-3 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400 shrink-0">
           <div className="flex items-center gap-2 font-mono">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span className="hidden sm:inline">Apex Broadcast Playout Engine v3.4 · Real-time SRT & SCTE-35</span>
-            <span className="sm:hidden">Apex Engine v3.4</span>
+            <span className="hidden sm:inline">Book Kaaro Broadcast Playout Engine v3.4 · Real-time SRT & SCTE-35</span>
+            <span className="sm:hidden">Book Kaaro Engine v3.4</span>
           </div>
 
           <button
@@ -1653,7 +2082,7 @@ export const BroadcastControlRoom: React.FC = () => {
 
   if (dockMode === 'fullscreen') {
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950 flex flex-col shadow-2xl animate-fadeIn">
+      <div className="fixed inset-0 z-[110] bg-slate-950 flex flex-col shadow-2xl animate-fadeIn">
         {content}
       </div>
     );
@@ -1661,7 +2090,7 @@ export const BroadcastControlRoom: React.FC = () => {
 
   // Centered modal
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-fadeIn">
+    <div className="fixed inset-0 z-[110] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-fadeIn">
       <div className="w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden rounded-xl">
         {content}
       </div>

@@ -7,106 +7,449 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Helper functions
+    // =========================================================================
+    // Authentication & Authorization Helpers
+    // =========================================================================
     function isSignedIn() {
       return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
     }
 
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'bookkaaro24@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
     function isValidId(id) {
       return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    // User Profile Rules
-    match /users/{userId} {
-      allow get: if isOwner(userId);
-      allow list: if false; // Disallow querying all users
-      
-      allow create: if isOwner(userId)
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.email is string
-        && request.resource.data.email.size() <= 200;
+    // =========================================================================
+    // Domain Schema Validators
+    // =========================================================================
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'favoriteChannels', 'reminderProgramIds', 'createdAt', 'updatedAt'])
+        && data.uid == request.auth.uid
+        && data.email is string && data.email.size() <= 200
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (!('favoriteChannels' in data) || (data.favoriteChannels is list && data.favoriteChannels.size() <= 50))
+        && (!('reminderProgramIds' in data) || (data.reminderProgramIds is list && data.reminderProgramIds.size() <= 200));
+    }
 
-      allow update: if isOwner(userId)
-        && request.resource.data.uid == request.auth.uid
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['id', 'sender', 'senderUid', 'text', 'channelId'])
+        && data.keys().hasOnly(['id', 'sender', 'senderUid', 'role', 'text', 'timestamp', 'channelId', 'programId', 'createdAt'])
+        && data.senderUid == request.auth.uid
+        && data.sender is string && data.sender.size() > 0 && data.sender.size() <= 80
+        && data.text is string && data.text.size() > 0 && data.text.size() <= 500
+        && data.channelId is string && data.channelId.size() > 0 && data.channelId.size() <= 64
+        && (!('role' in data) || data.role in ['viewer', 'subscriber', 'moderator', 'vip', 'system']);
+    }
+
+    function isValidPollVote(data) {
+      return data.keys().hasAll(['pollId', 'optionId', 'userId'])
+        && data.keys().hasOnly(['pollId', 'optionId', 'userId', 'votedAt'])
+        && data.userId == request.auth.uid
+        && data.pollId is string && data.pollId.size() > 0 && data.pollId.size() <= 128
+        && data.optionId is string && data.optionId.size() > 0 && data.optionId.size() <= 64;
+    }
+
+    function isValidCustomVod(data) {
+      return data.keys().hasAll(['id', 'title', 'streamUrl', 'uploaderUid', 'contentType'])
+        && data.keys().hasOnly(['id', 'title', 'description', 'category', 'contentType', 'streamUrl', 'thumbnail', 'durationMinutes', 'uploaderUid', 'createdAt'])
+        && data.uploaderUid == request.auth.uid
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.streamUrl is string && data.streamUrl.size() > 0 && data.streamUrl.size() <= 1000
+        && data.contentType is string && data.contentType.size() <= 40
+        && (!('category' in data) || (data.category is string && data.category.size() <= 100))
+        && (!('thumbnail' in data) || (data.thumbnail is string && data.thumbnail.size() <= 200000))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 1500))
+        && (!('durationMinutes' in data) || (data.durationMinutes is number && data.durationMinutes > 0 && data.durationMinutes <= 1440));
+    }
+
+    function isValidBroadcastChannel(data) {
+      return data.keys().hasAll(['channelId'])
+        && data.keys().hasOnly(['channelId', 'channelNumber', 'channelName', 'callSign', 'resolution', 'category', 'logoUrl', 'assignedVideo', 'isCustom', 'ownerUid', 'updatedAt'])
+        && data.channelId is string && data.channelId.size() > 0 && data.channelId.size() <= 64
+        && (!('channelName' in data) || (data.channelName is string && data.channelName.size() <= 120))
+        && (!('callSign' in data) || (data.callSign is string && data.callSign.size() <= 32))
+        && (!('resolution' in data) || (data.resolution is string && data.resolution.size() <= 32))
+        && (!('category' in data) || (data.category is string && data.category.size() <= 100))
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500))
+        && (!('channelNumber' in data) || data.channelNumber is number)
+        && (!('assignedVideo' in data) || data.assignedVideo is map);
+    }
+
+    function isValidNetworkBranding(data) {
+      return data.keys().hasAll(['brandId', 'networkName', 'networkLogoUrl'])
+        && data.keys().hasOnly(['brandId', 'networkName', 'tagline', 'networkLogoUrl', 'networkIconUrl', 'showcaseBannerUrl', 'channelLogoBug', 'operatorConfig', 'updatedAt'])
+        && data.brandId is string && data.brandId.size() > 0 && data.brandId.size() <= 64
+        && data.networkName is string && data.networkName.size() > 0 && data.networkName.size() <= 120
+        && data.networkLogoUrl is string && data.networkLogoUrl.size() > 0 && data.networkLogoUrl.size() <= 500
+        && (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 200))
+        && (!('networkIconUrl' in data) || (data.networkIconUrl is string && data.networkIconUrl.size() <= 500))
+        && (!('showcaseBannerUrl' in data) || (data.showcaseBannerUrl is string && data.showcaseBannerUrl.size() <= 500))
+        && (!('channelLogoBug' in data) || data.channelLogoBug is map)
+        && (!('operatorConfig' in data) || (
+          data.operatorConfig is map
+          && (!('operatorName' in data.operatorConfig) || (data.operatorConfig.operatorName is string && data.operatorConfig.operatorName.size() <= 100))
+          && (!('appShortName' in data.operatorConfig) || (data.operatorConfig.appShortName is string && data.operatorConfig.appShortName.size() <= 16))
+          && (!('customViewerDomain' in data.operatorConfig) || (data.operatorConfig.customViewerDomain is string && data.operatorConfig.customViewerDomain.size() <= 120))
+          && (!('enableAdsOnAllChannels' in data.operatorConfig) || data.operatorConfig.enableAdsOnAllChannels is bool)
+        ));
+    }
+
+    function isValidChannelTimeline(data) {
+      return data.keys().hasAll(['channelId', 'epochStartTime', 'durationSeconds', 'streamUrl'])
+        && data.keys().hasOnly(['channelId', 'epochStartTime', 'durationSeconds', 'streamUrl', 'title', 'isLive', 'updatedAt'])
+        && data.channelId is string && data.channelId.size() > 0 && data.channelId.size() <= 64
+        && data.epochStartTime is number
+        && data.durationSeconds is number && data.durationSeconds > 0
+        && data.streamUrl is string && data.streamUrl.size() <= 1000
+        && (!('title' in data) || (data.title is string && data.title.size() <= 200));
+    }
+
+    function isValidAdCampaign(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'adCreativeId', 'adTitle', 'advertiser', 'adCreativeUrl',
+          'startTime', 'endTime', 'targetChannelIds', 'displayMode', 'durationSeconds',
+          'repeatIntervalMinutes', 'priority', 'enabled', 'impressionsServed',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'adCreativeId', 'adTitle', 'advertiser', 'adCreativeUrl',
+          'thumbnailUrl', 'callToActionUrl', 'callToActionText',
+          'startTime', 'endTime', 'targetChannelIds', 'displayMode', 'durationSeconds',
+          'repeatIntervalMinutes', 'priority', 'enabled', 'lastTriggeredAt',
+          'impressionsServed', 'ownerUid', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 160
+        && data.adCreativeId is string && data.adCreativeId.size() > 0 && data.adCreativeId.size() <= 128
+        && data.adTitle is string && data.adTitle.size() > 0 && data.adTitle.size() <= 240
+        && data.advertiser is string && data.advertiser.size() > 0 && data.advertiser.size() <= 160
+        && data.adCreativeUrl is string && data.adCreativeUrl.size() > 0 && data.adCreativeUrl.size() <= 1000
+        && (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 500))
+        && (!('callToActionUrl' in data) || (data.callToActionUrl is string && data.callToActionUrl.size() <= 500))
+        && (!('callToActionText' in data) || (data.callToActionText is string && data.callToActionText.size() <= 80))
+        && data.startTime is number && data.endTime is number && data.endTime > data.startTime
+        && data.targetChannelIds is list && data.targetChannelIds.size() <= 25 && (data.targetChannelIds.size() == 0 || data.targetChannelIds[0] is string)
+        && data.displayMode in ['full_ad_break', 'l_bar', 'corner_promo', 'lower_third', 'top_banner', 'center_card', 'custom_image', 'breaking_slate']
+        && data.durationSeconds is number && data.durationSeconds >= 5 && data.durationSeconds <= 180
+        && data.repeatIntervalMinutes is number && data.repeatIntervalMinutes >= 0 && data.repeatIntervalMinutes <= 1440
+        && data.priority is number && data.priority >= 1 && data.priority <= 10
+        && data.enabled is bool
+        && (!('lastTriggeredAt' in data) || data.lastTriggeredAt == null || data.lastTriggeredAt is number)
+        && data.impressionsServed is number && data.impressionsServed >= 0
+        && (!('ownerUid' in data) || (data.ownerUid is string && data.ownerUid.size() <= 128))
+        && data.createdAt is number
+        && data.updatedAt is number;
+    }
+
+    function isValidOperatorBouquet(data) {
+      return data.keys().hasAll(['id', 'name', 'monthlyPriceInr', 'monthlyPriceUsd', 'maxDevices', 'maxResolution'])
+        && data.keys().hasOnly([
+          'id', 'name', 'tagline', 'monthlyPriceInr', 'monthlyPriceUsd',
+          'maxDevices', 'maxResolution', 'includedCategories', 'includedChannelIds',
+          'isDefaultFree', 'isAllAccess', 'accentColor'
+        ])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 200))
+        && data.monthlyPriceInr is number && data.monthlyPriceInr >= 0 && data.monthlyPriceInr <= 10000
+        && data.monthlyPriceUsd is number && data.monthlyPriceUsd >= 0 && data.monthlyPriceUsd <= 500
+        && data.maxDevices is number && data.maxDevices >= 1 && data.maxDevices <= 10
+        && data.maxResolution in ['480p', '720p', '1080p', '4K']
+        && (!('includedCategories' in data) || (data.includedCategories is list && data.includedCategories.size() <= 50 && (data.includedCategories.size() == 0 || data.includedCategories[0] is string)))
+        && (!('includedChannelIds' in data) || (data.includedChannelIds is list && data.includedChannelIds.size() <= 120 && (data.includedChannelIds.size() == 0 || data.includedChannelIds[0] is string)))
+        && (!('isDefaultFree' in data) || data.isDefaultFree is bool)
+        && (!('isAllAccess' in data) || data.isAllAccess is bool)
+        && (!('accentColor' in data) || data.accentColor in ['slate', 'cyan', 'emerald', 'amber']);
+    }
+
+    function isValidOperatorSubscriber(data) {
+      return data.keys().hasAll(['id', 'subscriberCode', 'displayName', 'smartcardId', 'bouquetIds', 'status', 'expiresAt', 'maxDevices'])
+        && data.keys().hasOnly([
+          'id', 'subscriberCode', 'displayName', 'phone', 'email', 'smartcardId',
+          'bouquetIds', 'status', 'expiresAt', 'maxDevices', 'ownerUid',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.subscriberCode is string && data.subscriberCode.size() > 0 && data.subscriberCode.size() <= 64
+        && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 120
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 200))
+        && data.smartcardId is string && data.smartcardId.size() > 0 && data.smartcardId.size() <= 64
+        && data.bouquetIds is list && data.bouquetIds.size() <= 20 && (data.bouquetIds.size() == 0 || data.bouquetIds[0] is string)
+        && data.status in ['active', 'suspended', 'expired']
+        && data.expiresAt is number && data.expiresAt > 0
+        && data.maxDevices is number && data.maxDevices >= 1 && data.maxDevices <= 10
+        && (!('ownerUid' in data) || (data.ownerUid is string && data.ownerUid.size() <= 128))
+        && (!('createdAt' in data) || data.createdAt is number)
+        && (!('updatedAt' in data) || data.updatedAt is number);
+    }
+
+    function isValidTranscodingNode(data) {
+      return data.keys().hasAll(['id', 'name', 'hostUrl', 'engine', 'capacityChannels', 'status'])
+        && data.keys().hasOnly([
+          'id', 'name', 'region', 'hostUrl', 'engine', 'capacityChannels',
+          'assignedChannelIds', 'status', 'backupNodeId', 'lastHeartbeatAt'
+        ])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && (!('region' in data) || (data.region is string && data.region.size() <= 64))
+        && data.hostUrl is string && data.hostUrl.size() > 0 && data.hostUrl.size() <= 500
+        && data.engine in ['ffmpeg_nvenc', 'ffmpeg_qsv', 'mediamtx', 'nimble_edge']
+        && data.capacityChannels is number && data.capacityChannels >= 1 && data.capacityChannels <= 100
+        && (!('assignedChannelIds' in data) || (data.assignedChannelIds is list && data.assignedChannelIds.size() <= 100 && (data.assignedChannelIds.size() == 0 || data.assignedChannelIds[0] is string)))
+        && data.status in ['online', 'degraded', 'draining', 'offline']
+        && (!('backupNodeId' in data) || (data.backupNodeId is string && data.backupNodeId.size() <= 128));
+    }
+
+    function isValidBroadcasterLicense(data) {
+      return data.keys().hasAll(['id', 'channelId', 'broadcasterName', 'contractId', 'ingestProtocol', 'ingestEndpoint', 'drmScheme', 'expiresAt', 'status'])
+        && data.keys().hasOnly([
+          'id', 'channelId', 'channelName', 'broadcasterName', 'contractId',
+          'ingestProtocol', 'ingestEndpoint', 'drmScheme', 'cencKeyId',
+          'allowedRegions', 'blackoutActive', 'expiresAt', 'status', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.channelId is string && data.channelId.size() > 0 && data.channelId.size() <= 64
+        && (!('channelName' in data) || (data.channelName is string && data.channelName.size() <= 120))
+        && data.broadcasterName is string && data.broadcasterName.size() > 0 && data.broadcasterName.size() <= 160
+        && data.contractId is string && data.contractId.size() > 0 && data.contractId.size() <= 120
+        && data.ingestProtocol in ['SRT', 'IRD_UDP', 'RTMP', 'HLS']
+        && data.ingestEndpoint is string && data.ingestEndpoint.size() > 0 && data.ingestEndpoint.size() <= 1000
+        && data.drmScheme in ['none', 'cas_token', 'widevine_fairplay', 'dvb_simulcrypt']
+        && (!('cencKeyId' in data) || (data.cencKeyId is string && data.cencKeyId.size() <= 128))
+        && (!('allowedRegions' in data) || (data.allowedRegions is list && data.allowedRegions.size() <= 50 && (data.allowedRegions.size() == 0 || data.allowedRegions[0] is string)))
+        && (!('blackoutActive' in data) || data.blackoutActive is bool)
+        && data.expiresAt is number && data.expiresAt > 0
+        && data.status in ['active', 'expiring_soon', 'expired', 'blackout'];
+    }
+
+    // =========================================================================
+    // Collections
+    // =========================================================================
+    match /admins/{adminId} {
+      allow read: if isOwner(adminId) || isAdmin();
+      allow write: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(request.resource.data);
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(request.resource.data)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.email == resource.data.email
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoURL', 'favoriteChannels', 'reminderProgramIds', 'updatedAt']);
 
       allow delete: if isOwner(userId);
     }
 
-    // Live Public Chat Messages Rules
     match /chat_messages/{messageId} {
-      // Anyone can read chat messages in the live broadcast
       allow read: if true;
 
-      // Authenticated users can post messages
-      allow create: if isSignedIn()
+      allow create: if isVerifiedUser()
         && isValidId(messageId)
-        && request.resource.data.senderUid == request.auth.uid
-        && request.resource.data.text is string
-        && request.resource.data.text.size() > 0
-        && request.resource.data.text.size() <= 500
-        && request.resource.data.channelId is string
-        && request.resource.data.channelId.size() <= 64;
+        && isValidChatMessage(request.resource.data);
 
-      // Messages are immutable after sent; author can delete
       allow update: if false;
-      allow delete: if isSignedIn() && resource.data.senderUid == request.auth.uid;
+      allow delete: if isVerifiedUser() && (resource.data.senderUid == request.auth.uid || isAdmin());
     }
 
-    // Poll Votes Rules
     match /poll_votes/{voteId} {
-      // Allow reading votes
-      allow read: if isSignedIn();
+      allow get: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
 
-      // One vote per user (document ID usually encoded as {pollId}_{uid} or userId verified)
-      allow create: if isSignedIn()
+      allow create: if isVerifiedUser()
         && isValidId(voteId)
-        && request.resource.data.userId == request.auth.uid
-        && request.resource.data.pollId is string
-        && request.resource.data.pollId.size() <= 128
-        && request.resource.data.optionId is string
-        && request.resource.data.optionId.size() <= 64;
+        && isValidPollVote(request.resource.data);
 
       allow update: if false;
       allow delete: if false;
     }
 
-    // Custom VOD Programs
     match /custom_vods/{vodId} {
-      // Anyone can browse custom uploaded VOD items
       allow read: if true;
 
-      allow create: if isSignedIn()
+      allow create: if isVerifiedUser()
         && isValidId(vodId)
-        && request.resource.data.uploaderUid == request.auth.uid
-        && request.resource.data.title is string
-        && request.resource.data.title.size() <= 200
-        && request.resource.data.streamUrl is string
-        && request.resource.data.streamUrl.size() <= 1000;
+        && isValidCustomVod(request.resource.data);
 
-      allow update: if isSignedIn()
-        && resource.data.uploaderUid == request.auth.uid
-        && request.resource.data.uploaderUid == request.auth.uid;
+      allow update: if isVerifiedUser()
+        && isValidId(vodId)
+        && isValidCustomVod(request.resource.data)
+        && (resource.data.uploaderUid == request.auth.uid || isAdmin())
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.uploaderUid == resource.data.uploaderUid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'description', 'category', 'contentType', 'streamUrl', 'thumbnail', 'durationMinutes']);
 
-      allow delete: if isSignedIn()
-        && resource.data.uploaderUid == request.auth.uid;
+      allow delete: if isVerifiedUser()
+        && (resource.data.uploaderUid == request.auth.uid || isAdmin());
     }
 
-    // Broadcast Channels (Public TV Guide & Channel Ribbon)
+    // Broadcast Channels: Network channels managed by Admin; custom channels owned by creator
     match /broadcast_channels/{channelId} {
       allow read: if true;
-      allow write: if isSignedIn() && isValidId(channelId);
+
+      allow create: if isValidId(channelId)
+        && isValidBroadcastChannel(request.resource.data)
+        && (isAdmin() || (
+          isSignedIn()
+          && request.resource.data.isCustom == true
+          && request.resource.data.ownerUid == request.auth.uid
+        ));
+
+      allow update: if isValidId(channelId)
+        && isValidBroadcastChannel(request.resource.data)
+        && (isAdmin() || (
+          isSignedIn()
+          && resource.data.isCustom == true
+          && resource.data.ownerUid == request.auth.uid
+          && request.resource.data.ownerUid == resource.data.ownerUid
+        ));
+
+      allow delete: if isAdmin() || (
+        isSignedIn()
+        && resource.data.isCustom == true
+        && resource.data.ownerUid == request.auth.uid
+      );
+    }
+
+    // Overall TV Network Branding & Saved Logo
+    match /network_branding/{brandId} {
+      allow read: if true;
+      allow create: if isAdmin()
+        && isValidId(brandId)
+        && isValidNetworkBranding(request.resource.data);
+      allow update: if isAdmin()
+        && isValidId(brandId)
+        && isValidNetworkBranding(request.resource.data);
+      allow delete: if false;
     }
 
     // 24/7 Channel Playout Timelines (Wall-Clock Master Sync)
     match /channel_timelines/{channelId} {
       allow read: if true;
-      allow write: if isSignedIn() && isValidId(channelId);
+      allow create: if isAdmin()
+        && isValidId(channelId)
+        && isValidChannelTimeline(request.resource.data);
+      allow update: if isAdmin()
+        && isValidId(channelId)
+        && isValidChannelTimeline(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Scheduled Ad Engine Campaigns
+    match /ad_campaigns/{campaignId} {
+      allow read: if true;
+
+      allow create: if isValidId(campaignId)
+        && isValidAdCampaign(request.resource.data)
+        && request.resource.data.id == campaignId
+        && (isAdmin() || (isSignedIn() && request.resource.data.ownerUid == request.auth.uid));
+
+      allow update: if isValidId(campaignId)
+        && isValidAdCampaign(request.resource.data)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (isAdmin() || (
+          isSignedIn()
+          && resource.data.ownerUid == request.auth.uid
+          && request.resource.data.ownerUid == resource.data.ownerUid
+        ));
+
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+    }
+
+    // Subscription Bouquets (Pricing Catalog)
+    match /operator_bouquets/{bouquetId} {
+      allow read: if true;
+      allow create: if isAdmin()
+        && isValidId(bouquetId)
+        && isValidOperatorBouquet(request.resource.data)
+        && request.resource.data.id == bouquetId;
+      allow update: if isAdmin()
+        && isValidId(bouquetId)
+        && isValidOperatorBouquet(request.resource.data)
+        && request.resource.data.id == resource.data.id;
+      allow delete: if isAdmin();
+    }
+
+    // Subscriber Accounts (PII Isolated: Admin or Linked Owner Only)
+    match /operator_subscribers/{subscriberId} {
+      allow get: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+
+      allow create: if isAdmin()
+        && isValidId(subscriberId)
+        && isValidOperatorSubscriber(request.resource.data)
+        && request.resource.data.id == subscriberId;
+
+      allow update: if isAdmin()
+        && isValidId(subscriberId)
+        && isValidOperatorSubscriber(request.resource.data)
+        && request.resource.data.id == resource.data.id
+        && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+
+      allow delete: if isAdmin();
+    }
+
+    // Distributed Transcoding Cluster Nodes (Admin Only)
+    match /transcoding_nodes/{nodeId} {
+      allow get: if isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(nodeId)
+        && isValidTranscodingNode(request.resource.data)
+        && request.resource.data.id == nodeId;
+
+      allow update: if isAdmin()
+        && isValidId(nodeId)
+        && isValidTranscodingNode(request.resource.data)
+        && request.resource.data.id == resource.data.id;
+
+      allow delete: if isAdmin();
+    }
+
+    // Commercial Broadcaster Feed Licenses & DRM Configs (Admin Only)
+    match /broadcaster_licenses/{licenseId} {
+      allow get: if isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(licenseId)
+        && isValidBroadcasterLicense(request.resource.data)
+        && request.resource.data.id == licenseId;
+
+      allow update: if isAdmin()
+        && isValidId(licenseId)
+        && isValidBroadcasterLicense(request.resource.data)
+        && request.resource.data.id == resource.data.id;
+
+      allow delete: if isAdmin();
     }
   }
 }
-

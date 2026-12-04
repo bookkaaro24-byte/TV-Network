@@ -14,9 +14,10 @@ import { Search, Film, Play, Clock, Sparkles, Filter, CheckCircle2, Upload, Radi
 
 export interface VODCatalogProps {
   onSelectProgram?: (program: BroadcastProgram) => void;
+  isPublicTvMode?: boolean;
 }
 
-export const VODCatalog: React.FC<VODCatalogProps> = ({ onSelectProgram }) => {
+export const VODCatalog: React.FC<VODCatalogProps> = ({ onSelectProgram, isPublicTvMode = false }) => {
   const {
     vodCatalog,
     selectVodProgram,
@@ -38,6 +39,9 @@ export const VODCatalog: React.FC<VODCatalogProps> = ({ onSelectProgram }) => {
 
   const [notification, setNotification] = useState<string | null>(null);
   const [assignMenuProgramId, setAssignMenuProgramId] = useState<string | null>(null);
+  const [assignChannelSearch, setAssignChannelSearch] = useState<string>('');
+  const [creatingChannelForId, setCreatingChannelForId] = useState<string | null>(null);
+  const [newChannelNameInput, setNewChannelNameInput] = useState<string>('');
 
   const handleDeleteProgram = async (program: BroadcastProgram, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -138,8 +142,8 @@ export const VODCatalog: React.FC<VODCatalogProps> = ({ onSelectProgram }) => {
         </div>
 
         {/* Search Input Bar & Upload Media Button */}
-        <div className="flex items-center gap-3 w-full md:w-auto">
-          <div className="relative flex-1 md:w-72">
+        <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
+          <div className="relative flex-1 min-w-[200px] md:w-72">
             <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -150,32 +154,36 @@ export const VODCatalog: React.FC<VODCatalogProps> = ({ onSelectProgram }) => {
             />
           </div>
 
-          <button
-            onClick={handlePurgeBrokenVideos}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md transition-all whitespace-nowrap shrink-0"
-            title="Purge broken, invalid, or fake video links from vault"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            <span>Clean Dead Links</span>
-          </button>
+          {!isPublicTvMode && (
+            <>
+              <button
+                onClick={handlePurgeBrokenVideos}
+                className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md transition-all whitespace-nowrap shrink-0"
+                title="Purge broken, invalid, or fake video links from vault"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                <span>Clean Dead Links</span>
+              </button>
 
-          <button
-            onClick={handleDeduplicate}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-amber-300 hover:text-white bg-amber-950/40 hover:bg-amber-900/60 border border-amber-600/60 rounded-md transition-all whitespace-nowrap shrink-0"
-            title="Consolidate duplicate uploads of the same video"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-            <span>Deduplicate Library</span>
-          </button>
+              <button
+                onClick={handleDeduplicate}
+                className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-amber-300 hover:text-white bg-amber-950/40 hover:bg-amber-900/60 border border-amber-600/60 rounded-md transition-all whitespace-nowrap shrink-0"
+                title="Consolidate duplicate uploads of the same video"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                <span>Deduplicate Library</span>
+              </button>
 
-          <button
-            onClick={() => setIsUploadModalOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-md transition-all shadow-md whitespace-nowrap shrink-0"
-            title="Upload and ingest custom video file"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>Upload Video</span>
-          </button>
+              <button
+                onClick={() => setIsUploadModalOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-md transition-all shadow-md whitespace-nowrap shrink-0"
+                title="Upload and ingest custom video file"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Upload Video</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -250,6 +258,11 @@ export const VODCatalog: React.FC<VODCatalogProps> = ({ onSelectProgram }) => {
                   src={program.thumbnail}
                   alt={program.title}
                   referrerPolicy="no-referrer"
+                  loading="lazy"
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = '/assets/branding/bookkaaro-network-showcase.webp';
+                  }}
                   className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/30 to-transparent" />
@@ -262,15 +275,17 @@ export const VODCatalog: React.FC<VODCatalogProps> = ({ onSelectProgram }) => {
                   </div>
                 )}
 
-                {/* Delete Program Action Button */}
-                <button
-                  type="button"
-                  onClick={(e) => handleDeleteProgram(program, e)}
-                  className="absolute top-2.5 right-2.5 bg-slate-950/80 hover:bg-red-600 text-slate-300 hover:text-white p-1.5 rounded-lg border border-slate-700/80 transition-all opacity-70 group-hover:opacity-100 z-10 shadow-lg hover:scale-105"
-                  title="Permanently remove video from library"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                {/* Delete Program Action Button (Operators Only) */}
+                {!isPublicTvMode && (
+                  <button
+                    type="button"
+                    onClick={(e) => handleDeleteProgram(program, e)}
+                    className="absolute top-2.5 right-2.5 bg-slate-950/80 hover:bg-red-600 text-slate-300 hover:text-white p-1.5 rounded-lg border border-slate-700/80 transition-all opacity-70 group-hover:opacity-100 z-10 shadow-lg hover:scale-105"
+                    title="Permanently remove video from library"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
 
                 {/* Duration Badge */}
                 <div className="absolute bottom-2.5 right-2.5 bg-slate-950/90 text-white px-2 py-0.5 rounded text-[11px] font-mono flex items-center gap-1 border border-slate-800">
@@ -307,12 +322,14 @@ export const VODCatalog: React.FC<VODCatalogProps> = ({ onSelectProgram }) => {
 
                 {/* Footer Strip with Channel Broadcast Quick Action */}
                 <div className="pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400 gap-2">
+                  {!isPublicTvMode ? (
                   <div className="relative">
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         setAssignMenuProgramId(assignMenuProgramId === program.id ? null : program.id);
+                        setCreatingChannelForId(null);
                       }}
                       className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1 border border-slate-700/80 transition-colors"
                       title="Assign this video to broadcast live on any channel"
@@ -325,56 +342,119 @@ export const VODCatalog: React.FC<VODCatalogProps> = ({ onSelectProgram }) => {
                     {assignMenuProgramId === program.id && (
                       <div
                         onClick={(e) => e.stopPropagation()}
-                        className="absolute bottom-full left-0 mb-2 w-56 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-1.5 z-30 animate-fadeIn space-y-1"
+                        className="absolute bottom-full left-0 mb-2 w-64 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-1.5 z-30 animate-fadeIn space-y-1"
                       >
                         <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                           Select Channel to Stream:
                         </div>
-                        {channels.map((ch) => (
-                          <button
-                            key={ch.channelId}
-                            type="button"
-                            onClick={(e) => handleAssignToChannel(ch.channelId, program, e)}
-                            className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 hover:bg-red-600 hover:text-white flex items-center justify-between transition-colors group/item"
-                          >
-                            <span className="font-mono font-bold">CH {ch.channelNumber}</span>
-                            <span className="text-[11px] truncate max-w-[120px] text-slate-400 group-hover/item:text-white">
-                              {ch.channelName}
-                            </span>
-                          </button>
-                        ))}
+                        <input
+                          type="text"
+                          value={assignChannelSearch}
+                          onChange={(e) => setAssignChannelSearch(e.target.value)}
+                          placeholder="Filter CH # or name..."
+                          className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-red-500"
+                        />
+                        <div className="max-h-56 overflow-y-auto space-y-0.5 pr-0.5">
+                          {channels
+                            .filter((ch) => {
+                              const q = assignChannelSearch.trim().toLowerCase();
+                              if (!q) return true;
+                              return (
+                                ch.channelName.toLowerCase().includes(q) ||
+                                String(ch.channelNumber).includes(q)
+                              );
+                            })
+                            .map((ch) => (
+                            <button
+                              key={ch.channelId}
+                              type="button"
+                              onClick={(e) => handleAssignToChannel(ch.channelId, program, e)}
+                              className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 hover:bg-red-600 hover:text-white flex items-center justify-between transition-colors group/item"
+                            >
+                              <span className="font-mono font-bold">CH {ch.channelNumber}</span>
+                              <span className="text-[11px] truncate max-w-[130px] text-slate-400 group-hover/item:text-white">
+                                {ch.channelName}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
                         <div className="border-t border-slate-800 pt-1 mt-1">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const channelName = window.prompt('Enter name for new Channel:', `${program.title.slice(0, 20)} TV`);
-                              if (channelName && channelName.trim()) {
-                                const newId = createCustomChannel(channelName.trim(), undefined, program, true);
-                                setNotification(`🚀 Created channel "${channelName.trim()}" live streaming this video!`);
-                                setAssignMenuProgramId(null);
-                                setTimeout(() => setNotification(null), 4000);
-                              }
-                            }}
-                            className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-400 hover:bg-blue-600 hover:text-white flex items-center gap-1.5 transition-colors"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>Create New Channel...</span>
-                          </button>
+                          {creatingChannelForId === program.id ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const trimmed = newChannelNameInput.trim();
+                                if (trimmed) {
+                                  createCustomChannel(trimmed, undefined, program, true);
+                                  setNotification(`🚀 Created channel "${trimmed}" live streaming this video!`);
+                                  setCreatingChannelForId(null);
+                                  setAssignMenuProgramId(null);
+                                  setTimeout(() => setNotification(null), 4000);
+                                }
+                              }}
+                              className="p-1.5 space-y-1.5"
+                            >
+                              <input
+                                type="text"
+                                autoFocus
+                                value={newChannelNameInput}
+                                onChange={(e) => setNewChannelNameInput(e.target.value)}
+                                placeholder="New channel name..."
+                                className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-blue-500"
+                              />
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="submit"
+                                  className="flex-1 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded text-[11px] font-bold"
+                                >
+                                  Launch
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setCreatingChannelForId(null);
+                                  }}
+                                  className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-[11px]"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setNewChannelNameInput(`${program.title.slice(0, 20)} TV`);
+                                setCreatingChannelForId(program.id);
+                              }}
+                              className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-400 hover:bg-blue-600 hover:text-white flex items-center gap-1.5 transition-colors"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Create New Channel...</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     )}
                   </div>
+                  ) : (
+                    <span className="text-[11px] text-slate-400 truncate">{program.hostOrTeams || 'Book Kaaro TV Network'}</span>
+                  )}
 
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={(e) => handleDeleteProgram(program, e)}
-                      className="p-1 rounded hover:bg-red-600/20 text-slate-500 hover:text-red-400 transition-colors"
-                      title="Delete video"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {!isPublicTvMode && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeleteProgram(program, e)}
+                        className="p-1 rounded hover:bg-red-600/20 text-slate-500 hover:text-red-400 transition-colors"
+                        title="Delete video"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     <span className="text-blue-400 font-semibold flex items-center gap-1 whitespace-nowrap group-hover:translate-x-0.5 transition-transform">
                       <span>Watch</span>
                       <Play className="w-3 h-3 fill-blue-400" />

@@ -5,15 +5,18 @@
 
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, User } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
+import { getFirestore, initializeFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 // Initialize Firebase App
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
 // CRITICAL: Initialize Firestore using the specific provisioned database ID if provided, otherwise default
+// Use experimentalAutoDetectLongPolling to handle restricted iframe / WebChannel network environments gracefully
 const customDbId = (firebaseConfig as Record<string, any>).firestoreDatabaseId;
-export const db = customDbId ? getFirestore(app, customDbId) : getFirestore(app);
+export const db = customDbId 
+  ? initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, customDbId) 
+  : initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
 
 // Initialize Authentication
 export const auth = getAuth(app);

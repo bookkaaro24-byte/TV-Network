@@ -28,6 +28,7 @@ import {
 interface GlobalSearchBarProps {
   onNavigateToSection?: (sectionId: string) => void;
   className?: string;
+  autoFocus?: boolean;
 }
 
 interface SearchResultItem {
@@ -43,6 +44,7 @@ interface SearchResultItem {
 export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
   onNavigateToSection,
   className = '',
+  autoFocus = false,
 }) => {
   const {
     channels,
@@ -58,6 +60,13 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
   const [activeFilter, setActiveFilter] = useState<'all' | 'epg' | 'vod' | 'sports'>('all');
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (autoFocus) {
+      inputRef.current?.focus();
+      setIsOpen(true);
+    }
+  }, [autoFocus]);
 
   // Close popup on outside click
   useEffect(() => {
@@ -374,6 +383,11 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
                       <img
                         src={item.program.thumbnail}
                         alt={item.program.title}
+                        loading="lazy"
+                        onError={(e) => {
+                          e.currentTarget.onerror = null;
+                          e.currentTarget.src = '/assets/branding/bookkaaro-network-showcase.webp';
+                        }}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                       />
                       {isLive && (

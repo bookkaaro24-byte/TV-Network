@@ -100,9 +100,10 @@ export class GcsStorageProvider implements StorageProvider {
     const localResult = await this.localFallback.saveBuffer(buffer, filename, mimeType);
 
     try {
-      // If GCS credentials or client are available, upload to bucket
-      // Dynamic import to prevent crash if @google-cloud/storage is not installed
-      const { Storage } = await import('@google-cloud/storage').catch(() => ({ Storage: null }));
+      // Dynamic import to prevent crash/type requirement if @google-cloud/storage is not installed
+      const gcsPkg = '@google-cloud/storage';
+      const mod: any = await import(/* @vite-ignore */ gcsPkg).catch(() => null);
+      const Storage = mod?.Storage || null;
       if (Storage) {
         const storage = new Storage();
         const bucket = storage.bucket(this.bucketName);
@@ -131,7 +132,9 @@ export class GcsStorageProvider implements StorageProvider {
   async deleteFile(filename: string): Promise<boolean> {
     const localDeleted = await this.localFallback.deleteFile(filename);
     try {
-      const { Storage } = await import('@google-cloud/storage').catch(() => ({ Storage: null }));
+      const gcsPkg = '@google-cloud/storage';
+      const mod: any = await import(/* @vite-ignore */ gcsPkg).catch(() => null);
+      const Storage = mod?.Storage || null;
       if (Storage) {
         const storage = new Storage();
         await storage.bucket(this.bucketName).file(path.basename(filename)).delete({ ignoreNotFound: true });

@@ -29,24 +29,26 @@ import {
 export const LowerThirdTicker: React.FC = () => {
   const {
     tickerItems,
+    activeTickerItems,
     isTickerVisible,
     setIsTickerVisible,
     tickerCategoryFilter,
     setTickerCategoryFilter,
     tickerFontSize,
     setTickerFontSize,
+    tickerSpeed,
+    setTickerSpeed,
     isRealNewsLoading,
     refreshRealNews,
-    realNewsLastUpdated,
     setIsFlashNewsModalOpen,
   } = useBroadcast();
 
-  const [tickerSpeed, setTickerSpeed] = useState<'normal' | 'slow' | 'fast'>('normal');
   const [isPaused, setIsPaused] = useState<boolean>(false);
-  const [showConfigPanel, setShowConfigPanel] = useState<boolean>(false);
+
+  const sourceItems = activeTickerItems.length > 0 ? activeTickerItems : tickerItems;
 
   // Filter items according to active category tab
-  const filteredItems = tickerItems.filter((item) => {
+  const filteredItems = sourceItems.filter((item) => {
     if (tickerCategoryFilter === 'ALL') return true;
     const cat = item.category?.toUpperCase() || '';
     if (tickerCategoryFilter === 'SPORTS') return cat === 'SPORTS';
@@ -83,8 +85,54 @@ export const LowerThirdTicker: React.FC = () => {
     }
   };
 
-  // Category badge styling helper
-  const getCategoryBadge = (category: string) => {
+  // Category & urgency badge styling helper
+  const getCategoryBadge = (category: string, customColor?: string, urgency?: string) => {
+    if (urgency === 'critical') {
+      return (
+        <span
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-white text-xs font-black uppercase tracking-wider shadow-sm animate-pulse"
+          style={{
+            backgroundColor: customColor || '#dc2626',
+            border: `1px solid ${customColor || '#f87171'}`,
+          }}
+        >
+          <Radio className="w-3 h-3 text-white" />
+          CRITICAL
+        </span>
+      );
+    }
+
+    if (urgency === 'urgent') {
+      return (
+        <span
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-slate-950 text-xs font-black uppercase tracking-wider shadow-sm"
+          style={{
+            backgroundColor: customColor || '#f59e0b',
+            border: `1px solid ${customColor || '#fbbf24'}`,
+          }}
+        >
+          <Zap className="w-3 h-3 fill-current" />
+          URGENT
+        </span>
+      );
+    }
+
+    if (customColor) {
+      return (
+        <span
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wider"
+          style={{
+            backgroundColor: `${customColor}28`,
+            color: customColor,
+            border: `1px solid ${customColor}88`,
+          }}
+        >
+          <Radio className="w-3 h-3" style={{ color: customColor }} />
+          {category || 'FLASH'}
+        </span>
+      );
+    }
+
     const cat = category.toUpperCase();
     if (cat.includes('SPORT')) {
       return (
@@ -106,7 +154,7 @@ export const LowerThirdTicker: React.FC = () => {
       return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-600/30 text-purple-300 border border-purple-500/50 text-xs font-bold uppercase tracking-wider">
           <Zap className="w-3 h-3 text-purple-400" />
-          TECH & AI
+          TECH &amp; AI
         </span>
       );
     }
@@ -120,7 +168,7 @@ export const LowerThirdTicker: React.FC = () => {
 
   if (!isTickerVisible) {
     return (
-      <div className="bg-slate-950/90 border-t border-slate-800 px-4 py-2.5 flex items-center justify-between text-xs text-slate-400">
+      <div className="bg-slate-950/90 border-t border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-slate-600"></span>
           <span>Lower-third real news ticker is currently minimized</span>
@@ -136,14 +184,14 @@ export const LowerThirdTicker: React.FC = () => {
     );
   }
 
-  const itemsToLoop = filteredItems.length > 0 ? filteredItems : tickerItems;
+  const itemsToLoop = filteredItems.length > 0 ? filteredItems : sourceItems;
 
   return (
     <div className="relative z-20 bg-gradient-to-r from-slate-950 via-slate-900 to-black border-y sm:border border-slate-700/80 rounded-none sm:rounded-lg shadow-2xl text-slate-100 overflow-hidden">
       {/* Top Utility Ribbon: Category Tabs, Real News Status, Font Size & Speed Adjusters */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-1.5 bg-slate-950/95 border-b border-slate-800/90 text-xs text-slate-400">
         {/* Category Tabs */}
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5">
+        <div className="flex flex-wrap items-center gap-1 py-0.5">
           {[
             { id: 'ALL', label: 'ALL WIRE' },
             { id: 'SPORTS', label: 'LIVE SPORTS' },
@@ -166,7 +214,7 @@ export const LowerThirdTicker: React.FC = () => {
         </div>
 
         {/* Real News Sync Status & Controls */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {/* Live Indicator */}
           <div className="hidden md:flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/40 text-[11px] text-emerald-400 font-mono">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span>
@@ -247,14 +295,14 @@ export const LowerThirdTicker: React.FC = () => {
             </button>
           </div>
 
-          {/* Quick Add Flash News Button */}
+          {/* Quick Add / Manage Flash News Button */}
           <button
             onClick={() => setIsFlashNewsModalOpen(true)}
-            className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-[10px] font-bold transition-all shadow-sm"
-            title="Open Flash News Manager to add breaking headlines, scores, and market updates"
+            className="flex items-center gap-1 px-2.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-[10px] font-bold transition-all shadow-sm"
+            title="Open Flash News Ticker Manager (colors, urgency & schedules)"
           >
             <Zap className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
-            <span className="hidden sm:inline">Add News</span>
+            <span>Flash Ticker</span>
           </button>
 
           {/* Pause / Play Toggle */}
@@ -282,53 +330,87 @@ export const LowerThirdTicker: React.FC = () => {
         {/* Broadcast Anchor Badge */}
         <div className="flex items-center gap-2 bg-gradient-to-r from-red-600 to-red-700 text-white px-4 sm:px-5 py-3 font-black text-xs sm:text-sm tracking-widest uppercase shrink-0 shadow-lg select-none">
           <Globe className="w-4 h-4 animate-spin text-white/90" style={{ animationDuration: '12s' }} />
-          <span>APEX WIRE</span>
+          <span>BOOK KAARO WIRE</span>
         </div>
 
         {/* Continuous Scrolling News Stream */}
         <div className="relative flex-1 overflow-hidden py-3 px-4 flex items-center bg-slate-950/50">
-          <div className={`${getSpeedClass()} ${isPaused ? 'flex flex-wrap gap-6' : 'inline-flex items-center gap-10'} whitespace-nowrap`}>
-            {/* Duplicate array twice for seamless marquee loop */}
-            {[...itemsToLoop, ...itemsToLoop].map((item, index) => (
-              <div
-                key={`${item.id}-${index}`}
-                className="inline-flex items-center gap-3 shrink-0 cursor-default group"
-              >
-                {/* Category Badge */}
-                {getCategoryBadge(item.category)}
+          {itemsToLoop.length === 0 ? (
+            <span className="text-xs text-slate-400">No active wire headlines scheduled. Click Flash Ticker to add breaking alerts.</span>
+          ) : (
+            <div className={`${getSpeedClass()} ${isPaused ? 'flex flex-wrap gap-6' : 'inline-flex items-center gap-10'} whitespace-nowrap`}>
+              {/* Duplicate array twice for seamless marquee loop */}
+              {[...itemsToLoop, ...itemsToLoop].map((item, index) => (
+                <div
+                  key={`${item.id}-${index}`}
+                  className="inline-flex items-center gap-3 shrink-0 cursor-default group"
+                >
+                  {/* Category & Urgency Badge */}
+                  {getCategoryBadge(item.category, item.customColor, item.urgency)}
 
-                {/* News Headline (Large, vivid, broadcast font) */}
-                <span className={`${getFontSizeClass()} text-white group-hover:text-blue-300 transition-colors drop-shadow-sm`}>
-                  {item.headline}
-                </span>
+                  {/* Custom Tag */}
+                  {item.tag && item.tag !== item.category && (
+                    <span
+                      className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border"
+                      style={
+                        item.customColor
+                          ? {
+                              color: item.customColor,
+                              borderColor: `${item.customColor}66`,
+                              backgroundColor: `${item.customColor}18`,
+                            }
+                          : undefined
+                      }
+                    >
+                      {item.tag}
+                    </span>
+                  )}
 
-                {/* Market change or sports score indicator */}
-                {item.change && (
+                  {/* News Headline (Large, vivid, broadcast font) */}
                   <span
-                    className={`text-xs font-mono font-bold px-1.5 py-0.5 rounded ${
-                      item.isPositive
-                        ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                        : 'bg-red-500/20 text-red-400 border border-red-500/30'
+                    className={`${getFontSizeClass()} transition-colors drop-shadow-sm ${
+                      item.urgency === 'critical'
+                        ? 'text-red-100 font-extrabold'
+                        : item.urgency === 'urgent'
+                        ? 'text-amber-100 font-bold'
+                        : 'text-white group-hover:text-blue-300'
                     }`}
                   >
-                    {item.change}
+                    {item.headline}
                   </span>
-                )}
 
-                {/* Source and timestamp pill */}
-                {item.source && (
-                  <span className="text-[11px] font-mono text-slate-400 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-800">
-                    {item.source} {item.timestamp ? `• ${item.timestamp}` : ''}
+                  {/* Market change or sports score indicator */}
+                  {item.change && (
+                    <span
+                      className={`text-xs font-mono font-bold px-1.5 py-0.5 rounded ${
+                        item.isPositive
+                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                          : 'bg-red-500/20 text-red-400 border border-red-500/30'
+                      }`}
+                    >
+                      {item.change}
+                    </span>
+                  )}
+
+                  {/* Source and schedule badge */}
+                  {item.source && (
+                    <span className="text-[11px] font-mono text-slate-400 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-800">
+                      {item.source} {item.scheduleMode === 'one_time' ? '• 1-TIME' : ''} {item.timestamp ? `• ${item.timestamp}` : ''}
+                    </span>
+                  )}
+
+                  {/* Broadcast Divider */}
+                  <span
+                    className="font-black text-base select-none px-2"
+                    style={{ color: item.customColor || 'rgba(239, 68, 68, 0.65)' }}
+                    aria-hidden="true"
+                  >
+                    ◆
                   </span>
-                )}
-
-                {/* Broadcast Divider */}
-                <span className="text-red-500/60 font-black text-base select-none px-2" aria-hidden="true">
-                  ◆
-                </span>
-              </div>
-            ))}
-          </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

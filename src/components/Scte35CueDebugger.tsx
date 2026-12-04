@@ -63,7 +63,7 @@ export const Scte35CueDebugger: React.FC = () => {
   const [customDuration, setCustomDuration] = useState<number>(30);
   const [customCommand, setCustomCommand] = useState<SCTE35CommandType>('splice_insert');
   const [customSegType, setCustomSegType] = useState<SCTE35SegmentationType>('0x34_provider_ad_start');
-  const [customUpid, setCustomUpid] = useState<string>('ADS-APEX-2026-X992');
+  const [customUpid, setCustomUpid] = useState<string>('ADS-KAARO-2026-X992');
   const [customPreroll, setCustomPreroll] = useState<number>(3.5);
 
   // Copy feedback states
@@ -194,7 +194,7 @@ export const Scte35CueDebugger: React.FC = () => {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `apex_scte35_cues_${Date.now()}.csv`);
+    link.setAttribute('download', `bookkaaro_scte35_cues_${Date.now()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -727,7 +727,7 @@ export const Scte35CueDebugger: React.FC = () => {
                 type="text"
                 value={customUpid}
                 onChange={(e) => setCustomUpid(e.target.value)}
-                placeholder="ADS-APEX-2026-X992"
+                placeholder="ADS-KAARO-2026-X992"
                 className="w-full bg-slate-950 border border-slate-800 rounded px-2.5 py-1.5 text-white font-mono"
               />
             </div>

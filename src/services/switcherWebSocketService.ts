@@ -1,8 +1,8 @@
 /**
  * Studio Vision Switcher WebSocket Service (Remote Vision Mixer Integration)
  * Connects directly to external studio switcher WebSocket interface (v5 protocol on port 4455)
- * Allows remote scene switching, transition triggers, stream/record toggles, and real-time tally.
- * NOTE: Respecting system guideline - strictly no "OBS" branding in user-facing strings.
+ * AND bridges bidirectionally with BroadcastContext's unified switcher bus so all UI switchers
+ * (ObsSceneSwitcherPanel, MultiViewMonitorPanel, StudioWebSocketPanel, TVPlayer, Header) stay synced.
  */
 
 import { BroadcastLogger } from './broadcastLogger';
@@ -23,8 +23,19 @@ export interface SwitcherStatus {
   virtualCam: boolean;
   currentProgramScene: string;
   currentPreviewScene: string;
+  transitionName: string;
+  transitionDurationMs: number;
   scenes: SwitcherScene[];
   lastError: string | null;
+}
+
+export interface SwitcherBridgeHandlers {
+  onSetProgramScene?: (sceneName: string) => void;
+  onSetPreviewScene?: (sceneName: string) => void;
+  onCutTransition?: () => void;
+  onAutoTransition?: (durationMs?: number) => void;
+  onToggleStreaming?: (forced?: boolean) => void;
+  onSetTransition?: (transitionName: string, durationMs?: number) => void;
 }
 
 type SwitcherListener = (status: SwitcherStatus) => void;
@@ -35,6 +46,7 @@ class SwitcherWebSocketService {
   private messageIdCounter = 1;
   private pendingRequests: Map<string, { resolve: (val: any) => void; reject: (err: any) => void }> = new Map();
   private reconnectTimeout: any = null;
+  private bridgeHandlers: SwitcherBridgeHandlers = {};
 
   private status: SwitcherStatus = {
     connected: false,
@@ -46,20 +58,83 @@ class SwitcherWebSocketService {
     virtualCam: false,
     currentProgramScene: 'Main PGM Bus (Camera 1)',
     currentPreviewScene: 'Tactical High-Cam (Camera 2)',
+    transitionName: 'Fade',
+    transitionDurationMs: 300,
     scenes: [
       { sceneName: 'Main PGM Bus (Camera 1)', sceneIndex: 0 },
       { sceneName: 'Tactical High-Cam (Camera 2)', sceneIndex: 1 },
-      { sceneName: 'Sideline & Bench ISO (Camera 3)', sceneIndex: 2 },
-      { sceneName: 'In-Goal / Drone View (Camera 4)', sceneIndex: 3 },
-      { sceneName: 'Anchor Desk & Studio Mic', sceneIndex: 4 },
-      { sceneName: 'Screen Share / Presentation', sceneIndex: 5 },
-      { sceneName: 'Graphics & Lower-Third Ticker', sceneIndex: 6 },
+      { sceneName: 'Sports Stadium Live', sceneIndex: 2 },
+      { sceneName: '2-Up Host & Guest Split', sceneIndex: 3 },
     ],
     lastError: null,
   };
 
   public getStatus(): SwitcherStatus {
-    return { ...this.status };
+    return { ...this.status, scenes: [...this.status.scenes] };
+  }
+
+  public setSwitcherBridge(handlers: SwitcherBridgeHandlers) {
+    this.bridgeHandlers = handlers;
+  }
+
+  /**
+   * Called by BroadcastContext whenever scene/program/preview changes in the unified switcher bus
+   * so StudioWebSocketPanel & connected WebSocket mixers reflect live state without triggering echoes.
+   */
+  public syncExternalState(patch: {
+    scenes?: Array<{ name: string }>;
+    currentProgramScene?: string;
+    currentPreviewScene?: string;
+    transitionName?: string;
+    transitionDurationMs?: number;
+    streaming?: boolean;
+    recording?: boolean;
+    virtualCam?: boolean;
+  }) {
+    let changed = false;
+
+    if (patch.scenes && patch.scenes.length > 0) {
+      const nextScenes = patch.scenes.map((s, idx) => ({ sceneName: s.name, sceneIndex: idx }));
+      if (JSON.stringify(nextScenes) !== JSON.stringify(this.status.scenes)) {
+        this.status.scenes = nextScenes;
+        changed = true;
+      }
+    }
+    if (patch.currentProgramScene && patch.currentProgramScene !== this.status.currentProgramScene) {
+      this.status.currentProgramScene = patch.currentProgramScene;
+      changed = true;
+    }
+    if (patch.currentPreviewScene && patch.currentPreviewScene !== this.status.currentPreviewScene) {
+      this.status.currentPreviewScene = patch.currentPreviewScene;
+      changed = true;
+    }
+    if (patch.transitionName && patch.transitionName !== this.status.transitionName) {
+      this.status.transitionName = patch.transitionName;
+      changed = true;
+    }
+    if (
+      typeof patch.transitionDurationMs === 'number' &&
+      patch.transitionDurationMs !== this.status.transitionDurationMs
+    ) {
+      this.status.transitionDurationMs = patch.transitionDurationMs;
+      changed = true;
+    }
+    if (typeof patch.streaming === 'boolean' && patch.streaming !== this.status.streaming) {
+      this.status.streaming = patch.streaming;
+      changed = true;
+    }
+    if (typeof patch.recording === 'boolean' && patch.recording !== this.status.recording) {
+      this.status.recording = patch.recording;
+      changed = true;
+    }
+    if (typeof patch.virtualCam === 'boolean' && patch.virtualCam !== this.status.virtualCam) {
+      this.status.virtualCam = patch.virtualCam;
+      changed = true;
+    }
+
+    if (changed) {
+      this.notify();
+    }
   }
 
   public subscribe(listener: SwitcherListener): () => void {
@@ -75,7 +150,7 @@ class SwitcherWebSocketService {
     this.listeners.forEach((fn) => fn(s));
   }
 
-  public connect(url = 'ws://localhost:4455', password = '') {
+  public connect(url = 'ws://localhost:4455', _password = '') {
     if (this.ws && (this.ws.readyState === WebSocket.CONNECTING || this.ws.readyState === WebSocket.OPEN)) {
       this.disconnect();
     }
@@ -111,7 +186,6 @@ class SwitcherWebSocketService {
           details: { url },
         });
 
-        // Request initial scenes & state
         this.request('GetSceneList').catch(() => {});
         this.request('GetStreamStatus').catch(() => {});
         this.request('GetRecordStatus').catch(() => {});
@@ -126,7 +200,7 @@ class SwitcherWebSocketService {
 
       this.ws.onerror = () => {
         this.status.connecting = false;
-        this.status.lastError = 'Connection failed. Ensure external switcher WebSocket server is enabled on port 4455.';
+        this.status.lastError = 'External mixer unreachable; operating in integrated Studio Switcher Bus sync mode.';
         this.notify();
       };
 
@@ -136,7 +210,7 @@ class SwitcherWebSocketService {
         this.status.connecting = false;
         this.status.authenticated = false;
         if (wasConnected) {
-          this.status.lastError = 'Disconnected from Studio Switcher WebSocket.';
+          this.status.lastError = 'Disconnected from external Studio Switcher WebSocket.';
         }
         this.notify();
       };
@@ -165,7 +239,6 @@ class SwitcherWebSocketService {
 
   private handleIncomingMessage(msg: any) {
     if (msg.op === 7 && msg.d?.requestId) {
-      // RPC response
       const pending = this.pendingRequests.get(msg.d.requestId);
       if (pending) {
         if (msg.d.requestStatus?.result) {
@@ -176,21 +249,23 @@ class SwitcherWebSocketService {
         this.pendingRequests.delete(msg.d.requestId);
       }
     } else if (msg.op === 5 && msg.d?.eventType) {
-      // Event message
       const ev = msg.d.eventType;
       const d = msg.d.eventData;
 
-      if (ev === 'CurrentProgramSceneChanged') {
+      if (ev === 'CurrentProgramSceneChanged' && d?.sceneName) {
         this.status.currentProgramScene = d.sceneName;
+        this.bridgeHandlers.onSetProgramScene?.(d.sceneName);
         this.notify();
-      } else if (ev === 'CurrentPreviewSceneChanged') {
+      } else if (ev === 'CurrentPreviewSceneChanged' && d?.sceneName) {
         this.status.currentPreviewScene = d.sceneName;
+        this.bridgeHandlers.onSetPreviewScene?.(d.sceneName);
         this.notify();
       } else if (ev === 'StreamStateChanged') {
-        this.status.streaming = Boolean(d.outputActive);
+        this.status.streaming = Boolean(d?.outputActive);
+        this.bridgeHandlers.onToggleStreaming?.(this.status.streaming);
         this.notify();
       } else if (ev === 'RecordStateChanged') {
-        this.status.recording = Boolean(d.outputActive);
+        this.status.recording = Boolean(d?.outputActive);
         this.notify();
       }
     }
@@ -198,8 +273,7 @@ class SwitcherWebSocketService {
 
   public async request(requestType: string, requestData?: any): Promise<any> {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      // Simulated response when offline
-      return this.handleSimulatedRequest(requestType, requestData);
+      return this.handleUnifiedBusRequest(requestType, requestData);
     }
 
     const requestId = `req-${this.messageIdCounter++}`;
@@ -212,30 +286,65 @@ class SwitcherWebSocketService {
       },
     };
 
+    // Forward into unified BroadcastContext switcher bus immediately for full UI/TV sync
+    this.forwardToBridge(requestType, requestData);
+
     return new Promise((resolve, reject) => {
       this.pendingRequests.set(requestId, { resolve, reject });
       this.ws!.send(JSON.stringify(payload));
       setTimeout(() => {
         if (this.pendingRequests.has(requestId)) {
           this.pendingRequests.delete(requestId);
-          // Fall back to simulated response
-          resolve(this.handleSimulatedRequest(requestType, requestData));
+          resolve(this.handleUnifiedBusRequest(requestType, requestData));
         }
       }, 3000);
     });
   }
 
-  private handleSimulatedRequest(requestType: string, requestData?: any): any {
+  private forwardToBridge(requestType: string, requestData?: any) {
+    switch (requestType) {
+      case 'SetCurrentProgramScene':
+        if (requestData?.sceneName) {
+          this.bridgeHandlers.onSetProgramScene?.(requestData.sceneName);
+        }
+        break;
+      case 'SetCurrentPreviewScene':
+        if (requestData?.sceneName) {
+          this.bridgeHandlers.onSetPreviewScene?.(requestData.sceneName);
+        }
+        break;
+      case 'TriggerStudioModeTransition':
+        this.bridgeHandlers.onCutTransition?.();
+        break;
+      case 'TriggerAutoTransition':
+        this.bridgeHandlers.onAutoTransition?.(requestData?.durationMs);
+        break;
+      case 'ToggleStream':
+        this.bridgeHandlers.onToggleStreaming?.();
+        break;
+      case 'SetCurrentSceneTransition':
+        if (requestData?.transitionName) {
+          this.bridgeHandlers.onSetTransition?.(requestData.transitionName, requestData?.durationMs);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  private handleUnifiedBusRequest(requestType: string, requestData?: any): any {
     switch (requestType) {
       case 'SetCurrentProgramScene':
         if (requestData?.sceneName) {
           this.status.currentProgramScene = requestData.sceneName;
+          this.bridgeHandlers.onSetProgramScene?.(requestData.sceneName);
           this.notify();
         }
         return { success: true };
       case 'SetCurrentPreviewScene':
         if (requestData?.sceneName) {
           this.status.currentPreviewScene = requestData.sceneName;
+          this.bridgeHandlers.onSetPreviewScene?.(requestData.sceneName);
           this.notify();
         }
         return { success: true };
@@ -243,11 +352,21 @@ class SwitcherWebSocketService {
         const prevProg = this.status.currentProgramScene;
         this.status.currentProgramScene = this.status.currentPreviewScene;
         this.status.currentPreviewScene = prevProg;
+        this.bridgeHandlers.onCutTransition?.();
+        this.notify();
+        return { success: true };
+      }
+      case 'TriggerAutoTransition': {
+        const prevProg = this.status.currentProgramScene;
+        this.status.currentProgramScene = this.status.currentPreviewScene;
+        this.status.currentPreviewScene = prevProg;
+        this.bridgeHandlers.onAutoTransition?.(requestData?.durationMs);
         this.notify();
         return { success: true };
       }
       case 'ToggleStream':
         this.status.streaming = !this.status.streaming;
+        this.bridgeHandlers.onToggleStreaming?.(this.status.streaming);
         this.notify();
         return { outputActive: this.status.streaming };
       case 'ToggleRecord':
@@ -273,6 +392,10 @@ class SwitcherWebSocketService {
 
   public cutTransition() {
     return this.request('TriggerStudioModeTransition');
+  }
+
+  public autoTransition(durationMs?: number) {
+    return this.request('TriggerAutoTransition', { durationMs });
   }
 
   public toggleStreaming() {

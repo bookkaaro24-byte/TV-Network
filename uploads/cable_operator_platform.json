@@ -1,0 +1,2196 @@
+{
+  "enforceCasTokenAuth": false,
+  "tokenTtlMinutes": 15,
+  "currencyPreference": "INR",
+  "activeTenantId": "tenant-bookkaaro",
+  "saasTenants": [
+    {
+      "id": "tenant-bookkaaro",
+      "operatorName": "Book Kaaro Cable & IPTV",
+      "networkName": "Book Kaaro TV Network",
+      "brandTagline": "Learn • Entertain • Enjoy",
+      "appShortName": "BookKaaroTV",
+      "contactEmail": "bookkaaro24@gmail.com",
+      "cityRegion": "Mumbai & Pan-India",
+      "planTier": "Enterprise 100-CH ₹4,999/mo",
+      "channelLimit": 100,
+      "subscriberLimit": 5000,
+      "activeSubscribers": 3,
+      "status": "active",
+      "accentTheme": "cyan",
+      "customDomain": "",
+      "portalSlug": "book-kaaro",
+      "createdAt": 1796292475776,
+      "updatedAt": 1796292482883
+    },
+    {
+      "id": "tenant-metrofiber",
+      "operatorName": "Metro Fiber Networks",
+      "networkName": "Metro Fiber Television",
+      "brandTagline": "Hyper-Local Gigabit Cable & Sports",
+      "appShortName": "MetroTV",
+      "contactEmail": "ops@metrofiber.local",
+      "cityRegion": "Delhi NCR & North",
+      "planTier": "Growth MSO ₹2,499/mo",
+      "channelLimit": 60,
+      "subscriberLimit": 1500,
+      "activeSubscribers": 420,
+      "status": "active",
+      "accentTheme": "emerald",
+      "customDomain": "",
+      "portalSlug": "metro-fiber",
+      "createdAt": 1795687675776,
+      "updatedAt": 1796292475776
+    },
+    {
+      "id": "tenant-citylink",
+      "operatorName": "CityLink Digital Cable",
+      "networkName": "CityLink Home TV",
+      "brandTagline": "Local Cable, Movies & Live News",
+      "appShortName": "CityLinkTV",
+      "contactEmail": "hello@citylinkcable.local",
+      "cityRegion": "Pune & West",
+      "planTier": "Starter Cable ₹999/mo",
+      "channelLimit": 25,
+      "subscriberLimit": 500,
+      "activeSubscribers": 145,
+      "status": "trial",
+      "accentTheme": "amber",
+      "customDomain": "",
+      "portalSlug": "citylink-cable",
+      "createdAt": 1796119675776,
+      "updatedAt": 1796292475776
+    }
+  ],
+  "bouquets": [
+    {
+      "id": "bouquet-fta-basic",
+      "name": "FTA Basic Free",
+      "tagline": "Zero-cost essential news, education & local public TV",
+      "monthlyPriceInr": 0,
+      "monthlyPriceUsd": 0,
+      "maxDevices": 1,
+      "maxResolution": "480p",
+      "includedCategories": [
+        "News",
+        "India",
+        "Tech & AI",
+        "Knowledge",
+        "Music"
+      ],
+      "includedChannelIds": [
+        "apex-101",
+        "apex-102",
+        "apex-103"
+      ],
+      "isDefaultFree": true,
+      "isAllAccess": false,
+      "accentColor": "slate"
+    },
+    {
+      "id": "bouquet-family-value",
+      "name": "Value Family Saver",
+      "tagline": "Budget everyday pack: Movies, Entertainment, Kids & News",
+      "monthlyPriceInr": 49,
+      "monthlyPriceUsd": 0.99,
+      "maxDevices": 2,
+      "maxResolution": "720p",
+      "includedCategories": [
+        "News",
+        "India",
+        "Entertainment",
+        "Movies",
+        "Music",
+        "Kids",
+        "Knowledge",
+        "Tech & AI",
+        "Lifestyle"
+      ],
+      "includedChannelIds": [
+        "apex-101",
+        "apex-102",
+        "apex-103",
+        "apex-104",
+        "apex-105",
+        "apex-106",
+        "apex-107",
+        "apex-108"
+      ],
+      "isDefaultFree": false,
+      "isAllAccess": false,
+      "accentColor": "cyan"
+    },
+    {
+      "id": "bouquet-sports-cricket",
+      "name": "Cricket & Sports Pass",
+      "tagline": "Live cricket, football, Star/Ten/Willow relays + HD news",
+      "monthlyPriceInr": 99,
+      "monthlyPriceUsd": 1.49,
+      "maxDevices": 2,
+      "maxResolution": "1080p",
+      "includedCategories": [
+        "Sports",
+        "News",
+        "India",
+        "Entertainment"
+      ],
+      "includedChannelIds": [
+        "apex-101",
+        "apex-102",
+        "apex-103",
+        "apex-104",
+        "apex-109",
+        "apex-110"
+      ],
+      "isDefaultFree": false,
+      "isAllAccess": false,
+      "accentColor": "emerald"
+    },
+    {
+      "id": "bouquet-all-hd",
+      "name": "Super 100+ HD Pack",
+      "tagline": "All 100+ international & Indian channels in 1080p/4K",
+      "monthlyPriceInr": 149,
+      "monthlyPriceUsd": 2.49,
+      "maxDevices": 4,
+      "maxResolution": "4K",
+      "includedCategories": [
+        "ALL"
+      ],
+      "includedChannelIds": [],
+      "isDefaultFree": false,
+      "isAllAccess": true,
+      "accentColor": "amber"
+    }
+  ],
+  "subscribers": [
+    {
+      "id": "sub-demo-hd-1001",
+      "subscriberCode": "DEMO-HD-1001",
+      "displayName": "Aarav Cable Household",
+      "phone": "+91-98200-10011",
+      "email": "household1001@subscriber.local",
+      "smartcardId": "VC-4091-8821-001",
+      "bouquetIds": [
+        "bouquet-all-hd"
+      ],
+      "status": "active",
+      "expiresAt": 1798883795502,
+      "maxDevices": 4,
+      "activeDevices": [
+        {
+          "deviceId": "smoke-dev-1",
+          "deviceName": "Web / Mobile TV App",
+          "lastSeenAt": 1796291808973
+        }
+      ],
+      "pinConfigured": true,
+      "pinHash": "0bfa20faf78f06cffea84edfa757800755a42c7537ba51623d6534449245ae0d",
+      "pinSalt": "1a38fd4494a5bf4f74ffbcf017deb5da",
+      "createdAt": 1796291795502,
+      "updatedAt": 1796291808973
+    },
+    {
+      "id": "sub-demo-sports-2002",
+      "subscriberCode": "DEMO-SPORTS-2002",
+      "displayName": "Meera Mobile Cricket Pass",
+      "phone": "+91-98200-20022",
+      "email": "cricket2002@subscriber.local",
+      "smartcardId": "VC-4091-8821-002",
+      "bouquetIds": [
+        "bouquet-sports-cricket"
+      ],
+      "status": "active",
+      "expiresAt": 1798883795502,
+      "maxDevices": 2,
+      "activeDevices": [],
+      "pinConfigured": true,
+      "pinHash": "0bfa20faf78f06cffea84edfa757800755a42c7537ba51623d6534449245ae0d",
+      "pinSalt": "1a38fd4494a5bf4f74ffbcf017deb5da",
+      "createdAt": 1796291795502,
+      "updatedAt": 1796291795502
+    },
+    {
+      "id": "sub-demo-family-3003",
+      "subscriberCode": "DEMO-FAMILY-3003",
+      "displayName": "Sharma Family Saver",
+      "phone": "+91-98200-30033",
+      "email": "family3003@subscriber.local",
+      "smartcardId": "VC-4091-8821-003",
+      "bouquetIds": [
+        "bouquet-family-value"
+      ],
+      "status": "active",
+      "expiresAt": 1797587795502,
+      "maxDevices": 2,
+      "activeDevices": [],
+      "pinConfigured": true,
+      "pinHash": "0bfa20faf78f06cffea84edfa757800755a42c7537ba51623d6534449245ae0d",
+      "pinSalt": "1a38fd4494a5bf4f74ffbcf017deb5da",
+      "createdAt": 1796291795502,
+      "updatedAt": 1796291795502
+    }
+  ],
+  "nodes": [
+    {
+      "id": "node-gpu-west-1",
+      "name": "West GPU Transcoder 01",
+      "region": "Mumbai-IN-West",
+      "hostUrl": "https://worker-west-01.headend.local:8443",
+      "engine": "ffmpeg_nvenc",
+      "capacityChannels": 30,
+      "assignedChannelIds": [],
+      "status": "online",
+      "backupNodeId": "node-qsv-backup-4",
+      "cpuPercent": 18,
+      "gpuPercent": 20,
+      "memoryPercent": 58,
+      "uptimeSeconds": 432810,
+      "lastHeartbeatAt": 1796291809012
+    },
+    {
+      "id": "node-gpu-south-2",
+      "name": "South GPU Transcoder 02",
+      "region": "Bengaluru-IN-South",
+      "hostUrl": "https://worker-south-02.headend.local:8443",
+      "engine": "ffmpeg_nvenc",
+      "capacityChannels": 30,
+      "assignedChannelIds": [
+        "apex-102",
+        "apex-106",
+        "apex-110",
+        "free-fox-sports-select",
+        "free-cna-intl",
+        "free-adventure-earth",
+        "free-pk-fazal-tv-1080p",
+        "free-pk-cartoon-network-pakistan",
+        "free-pk-king-tv-720p",
+        "free-in-all-time-movies-576p",
+        "free-in-aastha-bhajan-720p",
+        "free-in-dd-chhattisgarh-720p",
+        "free-in-food-food-1080p",
+        "free-in-india-ahead-576p",
+        "free-in-maha-punjabi-576p",
+        "free-in-manoranjan-grand-720p",
+        "free-in-moon-tv-576p",
+        "free-in-nandighosha-tv-576p",
+        "free-in-nepal-1-576p",
+        "free-in-news18-marathi-1080p",
+        "free-in-prarthana-bhawan-tv-576p",
+        "free-in-ptc-punjabi-hd-1080p",
+        "free-in-samachar-plus-24x7-576p",
+        "free-in-shemaroo-josh-576p",
+        "free-in-swadesh-news-720p",
+        "apex-101",
+        "apex-105",
+        "apex-109",
+        "free-dazn-combat",
+        "free-snooker-900"
+      ],
+      "status": "online",
+      "backupNodeId": "node-qsv-backup-4",
+      "cpuPercent": 64,
+      "gpuPercent": 66,
+      "memoryPercent": 58,
+      "uptimeSeconds": 389120,
+      "lastHeartbeatAt": 1796291808993
+    },
+    {
+      "id": "node-mediamtx-edge-3",
+      "name": "MediaMTX SRT/HLS Edge 03",
+      "region": "Singapore-APAC",
+      "hostUrl": "https://edge-sg-03.headend.local:8888",
+      "engine": "mediamtx",
+      "capacityChannels": 30,
+      "assignedChannelIds": [
+        "apex-103",
+        "apex-107",
+        "free-real-madrid-tv",
+        "free-marquee-sports",
+        "free-cbs-news",
+        "free-baby-shark-tv",
+        "free-pk-falak-tv",
+        "free-pk-ktn-news-360p",
+        "free-pk-joshua-tv-720p",
+        "free-pk-news-one-720p",
+        "free-in-asianet-suvarna-news-720p",
+        "free-in-disha-tv-396p",
+        "free-in-gyandarshan-720p",
+        "free-in-india-voice-576p",
+        "free-in-khushboo-bangla-720p",
+        "free-in-khabar-fast-576p",
+        "free-in-mh-1-news-576p",
+        "free-in-ne-news-576p",
+        "free-in-news-11-576p",
+        "free-in-oscar-movies-bhojpuri-720p",
+        "free-in-prag-news-576p",
+        "free-in-rengoni-576p",
+        "free-in-republic-bangla-576p",
+        "free-in-shubhsandesh-tv-576p",
+        "free-in-telugu-one-1080p",
+        "free-absolute-reality",
+        "free-pk-abn-urdu-540p",
+        "free-pk-capital-tv",
+        "free-pk-joomusic-720p",
+        "free-in-abp-sanjha-576p"
+      ],
+      "status": "online",
+      "backupNodeId": "node-gpu-west-1",
+      "cpuPercent": 64,
+      "gpuPercent": 66,
+      "memoryPercent": 58,
+      "uptimeSeconds": 512040,
+      "lastHeartbeatAt": 1796291808993
+    },
+    {
+      "id": "node-qsv-backup-4",
+      "name": "Failover QuickSync Node 04",
+      "region": "Delhi-NCR-North",
+      "hostUrl": "https://worker-north-04.headend.local:8443",
+      "engine": "ffmpeg_qsv",
+      "capacityChannels": 25,
+      "assignedChannelIds": [
+        "apex-104",
+        "apex-108",
+        "free-bein-xtra-es",
+        "free-30a-golf",
+        "free-artflix-classics",
+        "free-cartoon-network",
+        "free-pk-24-news-hd",
+        "free-pk-hum-tv-720p",
+        "free-pk-pmi-tv-720p",
+        "free-in-ayush-tv-576p",
+        "free-in-darshana-tv-576p",
+        "free-in-fakt-marathi-576p",
+        "free-in-hornbill-tv-576p",
+        "free-in-kanak-news-576p",
+        "free-in-madhimugam-tv-576p",
+        "free-in-manoranjan-prime-576p",
+        "free-in-music-india-576p",
+        "free-in-naxatra-news-hindi-576p",
+        "free-in-network-10-720p",
+        "free-in-paras-gold-576p",
+        "free-in-polimer-news-576p",
+        "free-in-raj-musix-telugu-720p",
+        "free-in-sharnam-tv-576p",
+        "free-in-sairam-tv-576p",
+        "free-in-taaza-tv-720p"
+      ],
+      "status": "online",
+      "backupNodeId": "node-gpu-south-2",
+      "cpuPercent": 64,
+      "gpuPercent": 66,
+      "memoryPercent": 58,
+      "uptimeSeconds": 618900,
+      "lastHeartbeatAt": 1796291808993
+    }
+  ],
+  "channelWorkers": {
+    "apex-101": {
+      "channelId": "apex-101",
+      "channelNumber": 101,
+      "channelName": "BIZ KAARO",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "srt",
+      "primaryUrl": "srt://ingest.bookkaaro.tv:10000?mode=caller&latency=2000",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "failover",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "Auto-migrated from West GPU Transcoder 01 (offline)",
+      "updatedAt": 1796291809003
+    },
+    "apex-102": {
+      "channelId": "apex-102",
+      "channelNumber": 102,
+      "channelName": "ENT KAARO",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "/api/channels/apex-102/live.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "apex-103": {
+      "channelId": "apex-103",
+      "channelNumber": 103,
+      "channelName": "SPORTS KAARO",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "/api/channels/apex-103/live.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "apex-104": {
+      "channelId": "apex-104",
+      "channelNumber": 104,
+      "channelName": "MOVIES KAARO",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "/api/channels/apex-104/live.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "apex-105": {
+      "channelId": "apex-105",
+      "channelNumber": 105,
+      "channelName": "NEWS KAARO",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "/api/channels/apex-105/live.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "failover",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "Auto-migrated from West GPU Transcoder 01 (offline)",
+      "updatedAt": 1796291809003
+    },
+    "apex-106": {
+      "channelId": "apex-106",
+      "channelNumber": 106,
+      "channelName": "KIDS KAARO",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "/api/channels/apex-106/live.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "apex-107": {
+      "channelId": "apex-107",
+      "channelNumber": 107,
+      "channelName": "MUSIC KAARO",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "/api/channels/apex-107/live.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "apex-108": {
+      "channelId": "apex-108",
+      "channelNumber": 108,
+      "channelName": "DOCU KAARO",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "/api/channels/apex-108/live.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "apex-109": {
+      "channelId": "apex-109",
+      "channelNumber": 109,
+      "channelName": "CULTURE KAARO",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "/api/channels/apex-109/live.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "failover",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "Auto-migrated from West GPU Transcoder 01 (offline)",
+      "updatedAt": 1796291809003
+    },
+    "apex-110": {
+      "channelId": "apex-110",
+      "channelNumber": 110,
+      "channelName": "OPERATOR SHOWCASE",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "/api/channels/apex-110/live.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-real-madrid-tv": {
+      "channelId": "free-real-madrid-tv",
+      "channelNumber": 201,
+      "channelName": "Real Madrid TV EN",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "http://88.212.15.50/live/real_madrid_tv/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-bein-xtra-es": {
+      "channelId": "free-bein-xtra-es",
+      "channelNumber": 203,
+      "channelName": "beIN SPORTS XTRA Espanol",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-dazn-combat": {
+      "channelId": "free-dazn-combat",
+      "channelNumber": 205,
+      "channelName": "DAZN Combat",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://jmp2.uk/plu-64d626ac9b414d000820e2fc.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "failover",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "Auto-migrated from West GPU Transcoder 01 (offline)",
+      "updatedAt": 1796291809003
+    },
+    "free-fox-sports-select": {
+      "channelId": "free-fox-sports-select",
+      "channelNumber": 206,
+      "channelName": "FOX Sports Select",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://d1j2u714xk898n.cloudfront.net/scheduler/scheduleMaster/145.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-marquee-sports": {
+      "channelId": "free-marquee-sports",
+      "channelNumber": 207,
+      "channelName": "Marquee Sports Network",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://tvsen6.aynaott.com/MarqueeSportsNetwork/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-30a-golf": {
+      "channelId": "free-30a-golf",
+      "channelNumber": 208,
+      "channelName": "30A Golf Kingdom",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://30a-tv.com/feeds/vidaa/golf.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-snooker-900": {
+      "channelId": "free-snooker-900",
+      "channelNumber": 209,
+      "channelName": "Pluto TV Snooker 900",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://jmp2.uk/plu-639b4f75d3d35c0007d37b30.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "failover",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "Auto-migrated from West GPU Transcoder 01 (offline)",
+      "updatedAt": 1796291809003
+    },
+    "free-cna-intl": {
+      "channelId": "free-cna-intl",
+      "channelNumber": 210,
+      "channelName": "CNA International",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://d2e1asnsl7br7b.cloudfront.net/7782e205e72f43aeb4a48ec97f66ebbe/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-cbs-news": {
+      "channelId": "free-cbs-news",
+      "channelNumber": 211,
+      "channelName": "CBS News 24/7",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://cbsn-us.cbsnstream.cbsnews.com/out/v1/55a8648e8f134e82a470f83d562deeca/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-artflix-classics": {
+      "channelId": "free-artflix-classics",
+      "channelNumber": 212,
+      "channelName": "ARTFLIX Movie Classics",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://amogonetworx-artflix-1-nl.samsung.wurl.tv/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-absolute-reality": {
+      "channelId": "free-absolute-reality",
+      "channelNumber": 213,
+      "channelName": "Absolute Reality",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://amc-absolutereality-1-us.plex.wurl.tv/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "failover",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "Auto-migrated from West GPU Transcoder 01 (offline)",
+      "updatedAt": 1796291809003
+    },
+    "free-adventure-earth": {
+      "channelId": "free-adventure-earth",
+      "channelNumber": 214,
+      "channelName": "Adventure Earth",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://a57e9c69976649b582a8d7604c00e69a.mediatailor.us-east-1.amazonaws.com/v1/master/44f73ba4d03e9607dcd9bebdcb8494d86964f1d8/RlaxxTV-eu_AdventureEarth/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-baby-shark-tv": {
+      "channelId": "free-baby-shark-tv",
+      "channelNumber": 215,
+      "channelName": "Baby Shark TV",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://newidco-babysharktv-1-us.roku.wurl.tv/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-cartoon-network": {
+      "channelId": "free-cartoon-network",
+      "channelNumber": 216,
+      "channelName": "Cartoon Network",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://cdn4.skygo.mn/live/disk1/Cartoon_Network/HLSv3-FTA/Cartoon_Network.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-pk-abn-urdu-540p": {
+      "channelId": "free-pk-abn-urdu-540p",
+      "channelNumber": 217,
+      "channelName": "ABN Urdu",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://mediaserver.abnvideos.com/streams/abnurdu.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "failover",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "Auto-migrated from West GPU Transcoder 01 (offline)",
+      "updatedAt": 1796291809003
+    },
+    "free-pk-fazal-tv-1080p": {
+      "channelId": "free-pk-fazal-tv-1080p",
+      "channelNumber": 219,
+      "channelName": "Fazal TV",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "http://cdn9.live247stream.com/punjabitvcanada/tv/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-pk-falak-tv": {
+      "channelId": "free-pk-falak-tv",
+      "channelNumber": 220,
+      "channelName": "Falak TV",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://falak.rst.ae/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-pk-24-news-hd": {
+      "channelId": "free-pk-24-news-hd",
+      "channelNumber": 221,
+      "channelName": "24 News HD",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://cdn4.mjunoon.tv:8087/streamtest/146M/chunks.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-pk-capital-tv": {
+      "channelId": "free-pk-capital-tv",
+      "channelNumber": 225,
+      "channelName": "Capital TV",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://cdn4.mjunoon.tv:8087/streamtest/111M/chunks.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "failover",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "Auto-migrated from West GPU Transcoder 01 (offline)",
+      "updatedAt": 1796291809003
+    },
+    "free-pk-cartoon-network-pakistan": {
+      "channelId": "free-pk-cartoon-network-pakistan",
+      "channelNumber": 233,
+      "channelName": "Cartoon Network (Pakistan)",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://vodzong.mjunoon.tv:8087/streamtest/cartoon-network-87/live/87H/chunks.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-pk-ktn-news-360p": {
+      "channelId": "free-pk-ktn-news-360p",
+      "channelNumber": 235,
+      "channelName": "KTN News",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://vodzong.mjunoon.tv:8087/streamtest/KTNNews-151/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-pk-hum-tv-720p": {
+      "channelId": "free-pk-hum-tv-720p",
+      "channelNumber": 237,
+      "channelName": "Hum TV",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://g4wlkwx8l23a-hls-live.5centscdn.com/HUM/271ddf829afeece44d8732757fba1a66.sdp/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-pk-joomusic-720p": {
+      "channelId": "free-pk-joomusic-720p",
+      "channelNumber": 238,
+      "channelName": "JooMusic",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://livecdn.live247stream.com/joomusic/tv/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "failover",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "Auto-migrated from West GPU Transcoder 01 (offline)",
+      "updatedAt": 1796291809003
+    },
+    "free-pk-king-tv-720p": {
+      "channelId": "free-pk-king-tv-720p",
+      "channelNumber": 240,
+      "channelName": "King TV",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://streamer12.vdn.dstreamone.net/kingtv/kingtv/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-pk-joshua-tv-720p": {
+      "channelId": "free-pk-joshua-tv-720p",
+      "channelNumber": 241,
+      "channelName": "Joshua TV",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://livecdn.live247stream.com/joshua/tv/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-pk-pmi-tv-720p": {
+      "channelId": "free-pk-pmi-tv-720p",
+      "channelNumber": 243,
+      "channelName": "PMI TV",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://cdn.live247stream.com/pmi/tv/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-abp-sanjha-576p": {
+      "channelId": "free-in-abp-sanjha-576p",
+      "channelNumber": 246,
+      "channelName": "ABP Sanjha",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/641/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "failover",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "Auto-migrated from West GPU Transcoder 01 (offline)",
+      "updatedAt": 1796291809003
+    },
+    "free-in-all-time-movies-576p": {
+      "channelId": "free-in-all-time-movies-576p",
+      "channelNumber": 247,
+      "channelName": "All Time Movies",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/54/54_0.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-pk-news-one-720p": {
+      "channelId": "free-pk-news-one-720p",
+      "channelNumber": 248,
+      "channelName": "News One",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://vodzong.mjunoon.tv:8087/streamtest/NEWS1-128/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-ayush-tv-576p": {
+      "channelId": "free-in-ayush-tv-576p",
+      "channelNumber": 254,
+      "channelName": "Ayush TV",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "http://d1msejlow1t3l4.cloudfront.net/fta/ayushtv/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-ayush-next-communication-network-576": {
+      "channelId": "free-in-ayush-next-communication-network-576",
+      "channelNumber": 255,
+      "channelName": "Ayush Next Communication Network",
+      "nodeId": "node-gpu-west-1",
+      "ingestType": "hls",
+      "primaryUrl": "https://d2lk5u59tns74c.cloudfront.net/out/v1/60ab07b02a2942498cdd81f045a625a1/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "slate_fallback",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "No spare GPU capacity after West GPU Transcoder 01 offline; emergency slate active",
+      "updatedAt": 1796291809003
+    },
+    "free-in-aastha-bhajan-720p": {
+      "channelId": "free-in-aastha-bhajan-720p",
+      "channelNumber": 256,
+      "channelName": "Aastha Bhajan",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://d2lk5u59tns74c.cloudfront.net/out/v1/218f9e64bdce42369500e93cff50572f/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-asianet-suvarna-news-720p": {
+      "channelId": "free-in-asianet-suvarna-news-720p",
+      "channelNumber": 258,
+      "channelName": "Asianet Suvarna News",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://asianet-prasarbharati.vgcdn.net/out/v1/bd05c931d9d94d288bbe455cc0f7e229/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-darshana-tv-576p": {
+      "channelId": "free-in-darshana-tv-576p",
+      "channelNumber": 260,
+      "channelName": "Darshana TV",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://mumt04.tangotv.in/m18aqlK4DARSHANATV/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-channel-divya-1080p": {
+      "channelId": "free-in-channel-divya-1080p",
+      "channelNumber": 263,
+      "channelName": "Channel Divya",
+      "nodeId": "node-gpu-west-1",
+      "ingestType": "hls",
+      "primaryUrl": "https://d2lk5u59tns74c.cloudfront.net/out/v1/40f46fa036df45ee9d28b6eda42eb27c/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "slate_fallback",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "No spare GPU capacity after West GPU Transcoder 01 offline; emergency slate active",
+      "updatedAt": 1796291809003
+    },
+    "free-in-dd-chhattisgarh-720p": {
+      "channelId": "free-in-dd-chhattisgarh-720p",
+      "channelNumber": 265,
+      "channelName": "DD Chhattisgarh",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/577/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-disha-tv-396p": {
+      "channelId": "free-in-disha-tv-396p",
+      "channelNumber": 267,
+      "channelName": "Disha TV",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://d1msejlow1t3l4.cloudfront.net/fta/dishatv/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-fakt-marathi-576p": {
+      "channelId": "free-in-fakt-marathi-576p",
+      "channelNumber": 270,
+      "channelName": "Fakt Marathi",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/188/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-fast1-576p": {
+      "channelId": "free-in-fast1-576p",
+      "channelNumber": 271,
+      "channelName": "Fast1",
+      "nodeId": "node-gpu-west-1",
+      "ingestType": "hls",
+      "primaryUrl": "https://samitaorigin.tangotv.in/FAST1/SAMITAORIGIN/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "slate_fallback",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "No spare GPU capacity after West GPU Transcoder 01 offline; emergency slate active",
+      "updatedAt": 1796291809003
+    },
+    "free-in-food-food-1080p": {
+      "channelId": "free-in-food-food-1080p",
+      "channelNumber": 275,
+      "channelName": "Food Food",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://d2lk5u59tns74c.cloudfront.net/out/v1/ffc601b3dc8d41c5b09115702538d75a/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-gyandarshan-720p": {
+      "channelId": "free-in-gyandarshan-720p",
+      "channelNumber": 276,
+      "channelName": "Gyandarshan",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://mumt05.tangotv.in/87NeALx2GYANDARSHAN/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-hornbill-tv-576p": {
+      "channelId": "free-in-hornbill-tv-576p",
+      "channelNumber": 278,
+      "channelName": "Hornbill TV",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/710/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-gulistan-news-1080p": {
+      "channelId": "free-in-gulistan-news-1080p",
+      "channelNumber": 280,
+      "channelName": "Gulistan News",
+      "nodeId": "node-gpu-west-1",
+      "ingestType": "hls",
+      "primaryUrl": "https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/030a117c40d84ca99ac8927d3e2a1eec/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "slate_fallback",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "No spare GPU capacity after West GPU Transcoder 01 offline; emergency slate active",
+      "updatedAt": 1796291809003
+    },
+    "free-in-india-ahead-576p": {
+      "channelId": "free-in-india-ahead-576p",
+      "channelNumber": 282,
+      "channelName": "India Ahead",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://mumt05.tangotv.in/87NeALx2INDIAAHEAD/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-india-voice-576p": {
+      "channelId": "free-in-india-voice-576p",
+      "channelNumber": 283,
+      "channelName": "India Voice",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://d1msejlow1t3l4.cloudfront.net/fta/indiavoice/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-kanak-news-576p": {
+      "channelId": "free-in-kanak-news-576p",
+      "channelNumber": 288,
+      "channelName": "Kanak News",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://d1msejlow1t3l4.cloudfront.net/fta/kanaknews/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-jinvani-channel-720p": {
+      "channelId": "free-in-jinvani-channel-720p",
+      "channelNumber": 289,
+      "channelName": "Jinvani Channel",
+      "nodeId": "node-gpu-west-1",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/169/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "slate_fallback",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "No spare GPU capacity after West GPU Transcoder 01 offline; emergency slate active",
+      "updatedAt": 1796291809003
+    },
+    "free-in-maha-punjabi-576p": {
+      "channelId": "free-in-maha-punjabi-576p",
+      "channelNumber": 290,
+      "channelName": "Maha Punjabi",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/640/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-khushboo-bangla-720p": {
+      "channelId": "free-in-khushboo-bangla-720p",
+      "channelNumber": 291,
+      "channelName": "Khushboo Bangla",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/375/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-madhimugam-tv-576p": {
+      "channelId": "free-in-madhimugam-tv-576p",
+      "channelNumber": 293,
+      "channelName": "Madhimugam TV",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/711/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-malai-murasu-tv-576p": {
+      "channelId": "free-in-malai-murasu-tv-576p",
+      "channelNumber": 295,
+      "channelName": "Malai Murasu TV",
+      "nodeId": "node-gpu-west-1",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/690/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "slate_fallback",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "No spare GPU capacity after West GPU Transcoder 01 offline; emergency slate active",
+      "updatedAt": 1796291809003
+    },
+    "free-in-manoranjan-grand-720p": {
+      "channelId": "free-in-manoranjan-grand-720p",
+      "channelNumber": 296,
+      "channelName": "Manoranjan Grand",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/19/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-khabar-fast-576p": {
+      "channelId": "free-in-khabar-fast-576p",
+      "channelNumber": 297,
+      "channelName": "Khabar Fast",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://d2gvyg6lvauoko.cloudfront.net/230226/khabarfast/playlist.m3u8?hdnts=st=1735898689~exp=1835898688~acl=*~hmac=f5fe24724fe05481e3841f9eb5ab8efdee0a3dd83645ae9dcf45703f525bab7b",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-manoranjan-prime-576p": {
+      "channelId": "free-in-manoranjan-prime-576p",
+      "channelNumber": 299,
+      "channelName": "Manoranjan Prime",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/345/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-mantavya-news-576p": {
+      "channelId": "free-in-mantavya-news-576p",
+      "channelNumber": 300,
+      "channelName": "Mantavya News",
+      "nodeId": "node-gpu-west-1",
+      "ingestType": "hls",
+      "primaryUrl": "https://d1msejlow1t3l4.cloudfront.net/fta/mantavya/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "slate_fallback",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "No spare GPU capacity after West GPU Transcoder 01 offline; emergency slate active",
+      "updatedAt": 1796291809003
+    },
+    "free-in-moon-tv-576p": {
+      "channelId": "free-in-moon-tv-576p",
+      "channelNumber": 301,
+      "channelName": "Moon TV",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://d1msejlow1t3l4.cloudfront.net/fta/moontv/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-mh-1-news-576p": {
+      "channelId": "free-in-mh-1-news-576p",
+      "channelNumber": 302,
+      "channelName": "Mh 1 News",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/643/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-music-india-576p": {
+      "channelId": "free-in-music-india-576p",
+      "channelNumber": 303,
+      "channelName": "Music India",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/158/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-nambikkai-tv-576p": {
+      "channelId": "free-in-nambikkai-tv-576p",
+      "channelNumber": 304,
+      "channelName": "Nambikkai TV",
+      "nodeId": "node-gpu-west-1",
+      "ingestType": "hls",
+      "primaryUrl": "https://d1msejlow1t3l4.cloudfront.net/fta/nambikkaitv/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "slate_fallback",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "No spare GPU capacity after West GPU Transcoder 01 offline; emergency slate active",
+      "updatedAt": 1796291809003
+    },
+    "free-in-nandighosha-tv-576p": {
+      "channelId": "free-in-nandighosha-tv-576p",
+      "channelNumber": 305,
+      "channelName": "Nandighosha TV",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://d1msejlow1t3l4.cloudfront.net/fta/Nandighoshatv/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-ne-news-576p": {
+      "channelId": "free-in-ne-news-576p",
+      "channelNumber": 306,
+      "channelName": "NE News",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/681/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-naxatra-news-hindi-576p": {
+      "channelId": "free-in-naxatra-news-hindi-576p",
+      "channelNumber": 307,
+      "channelName": "Naxatra News Hindi",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://d2gvyg6lvauoko.cloudfront.net/230226/naxatranewshindi/playlist.m3u8?hdnts=st=1735898689~exp=1835898688~acl=*~hmac=f5fe24724fe05481e3841f9eb5ab8efdee0a3dd83645ae9dcf45703f525bab7b",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-news-1st-576p": {
+      "channelId": "free-in-news-1st-576p",
+      "channelNumber": 308,
+      "channelName": "News 1st",
+      "nodeId": "node-gpu-west-1",
+      "ingestType": "hls",
+      "primaryUrl": "https://d1msejlow1t3l4.cloudfront.net/fta/News1st/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "slate_fallback",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "No spare GPU capacity after West GPU Transcoder 01 offline; emergency slate active",
+      "updatedAt": 1796291809003
+    },
+    "free-in-nepal-1-576p": {
+      "channelId": "free-in-nepal-1-576p",
+      "channelNumber": 309,
+      "channelName": "Nepal 1",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/380/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-news-11-576p": {
+      "channelId": "free-in-news-11-576p",
+      "channelNumber": 311,
+      "channelName": "News 11",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/307/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-network-10-720p": {
+      "channelId": "free-in-network-10-720p",
+      "channelNumber": 312,
+      "channelName": "Network 10",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://mumbai-edge.smartplaytv.in/Network10/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-nireekshana-tv-576p": {
+      "channelId": "free-in-nireekshana-tv-576p",
+      "channelNumber": 313,
+      "channelName": "Nireekshana TV",
+      "nodeId": "node-gpu-west-1",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/706/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "slate_fallback",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "No spare GPU capacity after West GPU Transcoder 01 offline; emergency slate active",
+      "updatedAt": 1796291809003
+    },
+    "free-in-news18-marathi-1080p": {
+      "channelId": "free-in-news18-marathi-1080p",
+      "channelNumber": 315,
+      "channelName": "News18 Marathi",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://n18syndication.akamaized.net/bpk-tv/News18_Lokmat_NW18_MOB/output01/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-oscar-movies-bhojpuri-720p": {
+      "channelId": "free-in-oscar-movies-bhojpuri-720p",
+      "channelNumber": 317,
+      "channelName": "Oscar Movies Bhojpuri",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/348/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-paras-gold-576p": {
+      "channelId": "free-in-paras-gold-576p",
+      "channelNumber": 318,
+      "channelName": "Paras Gold",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/167/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-pasand-tv-576p": {
+      "channelId": "free-in-pasand-tv-576p",
+      "channelNumber": 320,
+      "channelName": "Pasand TV",
+      "nodeId": "node-gpu-west-1",
+      "ingestType": "hls",
+      "primaryUrl": "https://d1msejlow1t3l4.cloudfront.net/fta/pasand/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "slate_fallback",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "No spare GPU capacity after West GPU Transcoder 01 offline; emergency slate active",
+      "updatedAt": 1796291809003
+    },
+    "free-in-prarthana-bhawan-tv-576p": {
+      "channelId": "free-in-prarthana-bhawan-tv-576p",
+      "channelNumber": 322,
+      "channelName": "Prarthana Bhawan TV",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/623/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-prag-news-576p": {
+      "channelId": "free-in-prag-news-576p",
+      "channelNumber": 323,
+      "channelName": "Prag News",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://d1msejlow1t3l4.cloudfront.net/fta/pragnews/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-polimer-news-576p": {
+      "channelId": "free-in-polimer-news-576p",
+      "channelNumber": 324,
+      "channelName": "Polimer News",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://mumt05.tangotv.in/87NeALx2POLIMERNEWS/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-ptc-simran-1080p": {
+      "channelId": "free-in-ptc-simran-1080p",
+      "channelNumber": 328,
+      "channelName": "PTC Simran",
+      "nodeId": "node-gpu-west-1",
+      "ingestType": "hls",
+      "primaryUrl": "https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/3bc92ffb55814535801f929a1ac96c57/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "slate_fallback",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "No spare GPU capacity after West GPU Transcoder 01 offline; emergency slate active",
+      "updatedAt": 1796291809003
+    },
+    "free-in-ptc-punjabi-hd-1080p": {
+      "channelId": "free-in-ptc-punjabi-hd-1080p",
+      "channelNumber": 331,
+      "channelName": "PTC Punjabi HD",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/3e22a9c278db4e3eb779afd42e41b0a6/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-rengoni-576p": {
+      "channelId": "free-in-rengoni-576p",
+      "channelNumber": 332,
+      "channelName": "Rengoni",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/709/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-raj-musix-telugu-720p": {
+      "channelId": "free-in-raj-musix-telugu-720p",
+      "channelNumber": 334,
+      "channelName": "Raj Musix Telugu",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://mumt07.tangotv.in/zHjX9OFlRAJMUSIXTELUGU/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-sai-tv-576p": {
+      "channelId": "free-in-sai-tv-576p",
+      "channelNumber": 338,
+      "channelName": "Sai TV",
+      "nodeId": "node-gpu-west-1",
+      "ingestType": "hls",
+      "primaryUrl": "https://mumbai-edge.smartplaytv.in/SaiTV/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "slate_fallback",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "No spare GPU capacity after West GPU Transcoder 01 offline; emergency slate active",
+      "updatedAt": 1796291809003
+    },
+    "free-in-samachar-plus-24x7-576p": {
+      "channelId": "free-in-samachar-plus-24x7-576p",
+      "channelNumber": 340,
+      "channelName": "Samachar Plus 24x7",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/589/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-republic-bangla-576p": {
+      "channelId": "free-in-republic-bangla-576p",
+      "channelNumber": 341,
+      "channelName": "Republic Bangla",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/663/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-sharnam-tv-576p": {
+      "channelId": "free-in-sharnam-tv-576p",
+      "channelNumber": 344,
+      "channelName": "Sharnam TV",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://d1msejlow1t3l4.cloudfront.net/fta/sharanamtv/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-salaam-tv-720p": {
+      "channelId": "free-in-salaam-tv-720p",
+      "channelNumber": 345,
+      "channelName": "Salaam TV",
+      "nodeId": "node-gpu-west-1",
+      "ingestType": "hls",
+      "primaryUrl": "https://d2o3r1shda7xvv.cloudfront.net/index_5.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "slate_fallback",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "No spare GPU capacity after West GPU Transcoder 01 offline; emergency slate active",
+      "updatedAt": 1796291809003
+    },
+    "free-in-shemaroo-josh-576p": {
+      "channelId": "free-in-shemaroo-josh-576p",
+      "channelNumber": 346,
+      "channelName": "Shemaroo Josh",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/21/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-shubhsandesh-tv-576p": {
+      "channelId": "free-in-shubhsandesh-tv-576p",
+      "channelNumber": 347,
+      "channelName": "Shubhsandesh TV",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/627/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-sairam-tv-576p": {
+      "channelId": "free-in-sairam-tv-576p",
+      "channelNumber": 348,
+      "channelName": "Sairam TV",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://mumt04.tangotv.in/m18aqlK4SAIRAMTV/index.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-studio-one-720p": {
+      "channelId": "free-in-studio-one-720p",
+      "channelNumber": 349,
+      "channelName": "Studio One +",
+      "nodeId": "node-gpu-west-1",
+      "ingestType": "hls",
+      "primaryUrl": "https://d2gvyg6lvauoko.cloudfront.net/230226/studiooneplus/playlist.m3u8?hdnts=st=1735898689~exp=1835898688~acl=*~hmac=f5fe24724fe05481e3841f9eb5ab8efdee0a3dd83645ae9dcf45703f525bab7b",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "slate_fallback",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "lastFailoverReason": "No spare GPU capacity after West GPU Transcoder 01 offline; emergency slate active",
+      "updatedAt": 1796291809003
+    },
+    "free-in-swadesh-news-720p": {
+      "channelId": "free-in-swadesh-news-720p",
+      "channelNumber": 350,
+      "channelName": "Swadesh News",
+      "nodeId": "node-gpu-south-2",
+      "ingestType": "hls",
+      "primaryUrl": "https://fta.ektv.in/live/588/master.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-telugu-one-1080p": {
+      "channelId": "free-in-telugu-one-1080p",
+      "channelNumber": 351,
+      "channelName": "Telugu One",
+      "nodeId": "node-mediamtx-edge-3",
+      "ingestType": "hls",
+      "primaryUrl": "https://teluguone-yupptv.vgcdn.net/v1/019be9e3f04d1ea55784338b5c3e89/019be9e4474415fc60e93459e1e808/teluguone_2500k.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    },
+    "free-in-taaza-tv-720p": {
+      "channelId": "free-in-taaza-tv-720p",
+      "channelNumber": 352,
+      "channelName": "Taaza TV",
+      "nodeId": "node-qsv-backup-4",
+      "ingestType": "hls",
+      "primaryUrl": "https://live.we2live.in/taazatv/live/playlist.m3u8",
+      "backupSlateUrl": "/api/hls-fallback/live.m3u8",
+      "status": "running",
+      "abrLadder": [
+        "1080p@4500k",
+        "720p@2400k",
+        "480p@1100k",
+        "360p@550k"
+      ],
+      "updatedAt": 1796291808993
+    }
+  },
+  "ssaiBreaks": [],
+  "licenses": [
+    {
+      "id": "lic-apex-101",
+      "channelId": "apex-101",
+      "channelName": "Apex Sports Network 1",
+      "broadcasterName": "Book Kaaro Sports Rights Desk",
+      "contractId": "BKTV-SPRT-2026-101",
+      "ingestProtocol": "SRT",
+      "ingestEndpoint": "srt://ingest.bookkaaro.tv:10000?mode=caller&latency=2000",
+      "srtLatencyMs": 2000,
+      "srtPassphraseConfigured": true,
+      "drmScheme": "widevine_fairplay",
+      "widevineLicenseUrl": "https://drm.bookkaaro.tv/widevine/license",
+      "fairplayCertUrl": "https://drm.bookkaaro.tv/fairplay/cert.der",
+      "cencKeyId": "cenc-kid-fbadef0c40d1",
+      "keyRotationMinutes": 60,
+      "lastKeyRotatedAt": 1796291809041,
+      "dvbCasOperatorId": "0x4B4B",
+      "ecmPid": 4101,
+      "allowedRegions": [
+        "IN",
+        "US",
+        "GB",
+        "INTL"
+      ],
+      "blackoutActive": false,
+      "expiresAt": 1827827795567,
+      "status": "active",
+      "updatedAt": 1796291809041
+    },
+    {
+      "id": "lic-star-sports-1",
+      "channelId": "star-sports-1-hd",
+      "channelName": "Star Sports 1 HD",
+      "broadcasterName": "Star India / JioStar Authorized IRD",
+      "contractId": "MSO-JIOSTAR-2026-441",
+      "ingestProtocol": "IRD_UDP",
+      "ingestEndpoint": "udp://239.10.1.11:5000?overrun_nonfatal=1",
+      "irdMulticastGroup": "239.10.1.11:5000",
+      "drmScheme": "dvb_simulcrypt",
+      "dvbCasOperatorId": "0x0B00",
+      "ecmPid": 4504,
+      "cencKeyId": "cenc-kid-star-1504",
+      "keyRotationMinutes": 30,
+      "lastKeyRotatedAt": 1796291795567,
+      "allowedRegions": [
+        "IN"
+      ],
+      "blackoutActive": false,
+      "expiresAt": 1811843795567,
+      "status": "active",
+      "updatedAt": 1796291795567
+    },
+    {
+      "id": "lic-willow-cricket",
+      "channelId": "willow-cricket-hd",
+      "channelName": "Willow Cricket HD",
+      "broadcasterName": "Willow TV International Feed",
+      "contractId": "MSO-WILLOW-2026-209",
+      "ingestProtocol": "SRT",
+      "ingestEndpoint": "srt://srt.willow-feed.example.net:9001?mode=caller&latency=1500",
+      "srtLatencyMs": 1500,
+      "srtPassphraseConfigured": true,
+      "drmScheme": "cas_token",
+      "cencKeyId": "cenc-kid-willow-901",
+      "keyRotationMinutes": 120,
+      "lastKeyRotatedAt": 1796291795567,
+      "allowedRegions": [
+        "US",
+        "CA",
+        "IN",
+        "INTL"
+      ],
+      "blackoutActive": false,
+      "expiresAt": 1817027795567,
+      "status": "active",
+      "updatedAt": 1796291795567
+    }
+  ],
+  "updatedAt": 1796292482896
+}

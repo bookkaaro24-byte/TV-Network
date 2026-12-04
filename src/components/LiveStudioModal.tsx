@@ -20,6 +20,12 @@ import { useBroadcast } from '../context/BroadcastContext';
 import { uploadFileToDrive } from '../services/googleDriveService';
 import { saveMediaToStorage } from '../services/mediaStorageService';
 import {
+  acquireWebcamStream,
+  listMediaInputDevices,
+  replaceStreamMicrophoneTrack,
+} from '../utils/cameraCapture';
+import { buildYouTubeEmbedUrl } from '../services/streamAuditService';
+import {
   X,
   Video,
   VideoOff,
@@ -62,12 +68,17 @@ export const LiveStudioModal: React.FC = () => {
   const {
     isLiveStudioOpen,
     setIsLiveStudioOpen,
+    liveStudioStream,
+    liveStudioSourceType,
+    screenShareStream,
+    isScreenSharing,
+    startScreenShare: contextStartScreenShare,
+    screenShareNotice,
     startLiveStudioBroadcast,
     stopLiveStudioBroadcast,
     updateLiveStudioStream,
     isLiveStudioBroadcasting,
     googleAccessToken,
-    signIn,
     addCustomVodProgram,
     channels,
     activeChannelId,
@@ -80,7 +91,7 @@ export const LiveStudioModal: React.FC = () => {
     setYoutubeBroadcastId,
     setIsControlRoomOpen,
     vodCatalog,
-    playout,
+    setIsScreenShareModalOpen,
   } = useBroadcast();
 
   // Studio Sub-Tab: 'graphics' | 'youtube_obs' | 'vault'
@@ -88,17 +99,19 @@ export const LiveStudioModal: React.FC = () => {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showStudioStreamKey, setShowStudioStreamKey] = useState<boolean>(false);
 
-  // Active Source Selection: 'camera' | 'screen' | 'live_tv' | 'vod' | 'test_pattern' | 'virtual_anchor'
-  const [activeSourceType, setActiveSourceType] = useState<
-    'camera' | 'screen' | 'live_tv' | 'vod' | 'test_pattern' | 'virtual_anchor'
-  >('camera');
+  // Active Source Selection: strictly real inputs ('camera' | 'screen' | 'live_tv' | 'vod')
+  const [activeSourceType, setActiveSourceType] = useState<'camera' | 'screen' | 'live_tv' | 'vod'>('camera');
   const [isInitializing, setIsInitializing] = useState<boolean>(false);
   const [streamActive, setStreamActive] = useState<boolean>(false);
 
-  // Hardware Controls
+  // Hardware Controls & Device Selection
   const [cameraEnabled, setCameraEnabled] = useState<boolean>(true);
   const [micEnabled, setMicEnabled] = useState<boolean>(true);
   const [screenShareActive, setScreenShareActive] = useState<boolean>(false);
+  const [availableCameras, setAvailableCameras] = useState<MediaDeviceInfo[]>([]);
+  const [availableMics, setAvailableMics] = useState<MediaDeviceInfo[]>([]);
+  const [selectedCameraId, setSelectedCameraId] = useState<string>('');
+  const [selectedMicId, setSelectedMicId] = useState<string>('');
 
   // VOD / Uploaded Video Ingest State
   const [selectedVodId, setSelectedVodId] = useState<string>(() => {
@@ -145,21 +158,21 @@ export const LiveStudioModal: React.FC = () => {
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const auxStreamRef = useRef<MediaStream | null>(null);
-  const testPatternStreamRef = useRef<MediaStream | null>(null);
-  const virtualAnchorStreamRef = useRef<MediaStream | null>(null);
   const activeMasterStreamRef = useRef<MediaStream | null>(null);
+  const cameraInitNonceRef = useRef<number>(0);
 
-  const testCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const anchorCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const tvCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const livePipeRecorderRef = useRef<MediaRecorder | null>(null);
+  const livePipeResetCleanupRef = useRef<(() => void) | null>(null);
+  const livePipeAudioCtxRef = useRef<AudioContext | null>(null);
+  const livePipeNonceRef = useRef<number>(0);
+  const youtubePushStatusRef = useRef<'idle' | 'pushing' | 'active' | 'error'>('idle');
+  const lastSeenYtErrRef = useRef<string>('');
   const recordedChunksRef = useRef<Blob[]>([]);
   const animationFrameRef = useRef<number | null>(null);
-  const testPatternAnimRef = useRef<number | null>(null);
-  const anchorAnimRef = useRef<number | null>(null);
   const tvAnimRef = useRef<number | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
-  const testToneOscRef = useRef<OscillatorNode | null>(null);
   const timerIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
   // Setup Audio Meter
@@ -205,422 +218,173 @@ export const LiveStudioModal: React.FC = () => {
     activeMasterStreamRef.current = stream;
     if (previewVideoRef.current) {
       if (stream) {
-        previewVideoRef.current.srcObject = stream;
+        previewVideoRef.current.muted = true;
+        if (previewVideoRef.current.srcObject !== stream) {
+          previewVideoRef.current.srcObject = stream;
+        }
         previewVideoRef.current.play().catch(() => {});
         setStreamActive(true);
       } else {
         previewVideoRef.current.srcObject = null;
         setStreamActive(false);
       }
+    } else if (stream) {
+      setStreamActive(true);
     }
   }, []);
 
-  // 1. Initialize Camera (Webcam + Mic) with multi-tier fallback
-  const initCamera = useCallback(async () => {
-    setIsInitializing(true);
-    setErrorMessage(null);
-    setCameraLockDetected(false);
-
-    let stream: MediaStream | null = null;
-    let lastError: any = null;
-
-    // Tier 1: 720p HD + Audio
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 } },
-        audio: micEnabled,
-      });
-    } catch (e1: any) {
-      lastError = e1;
-      // Tier 2: Unconstrained video + audio
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: true,
-          audio: micEnabled,
-        });
-      } catch (e2: any) {
-        lastError = e2;
-        // Tier 3: Video only (in case mic was locked or permission failed)
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({ video: true });
-        } catch (e3: any) {
-          lastError = e3;
-          // Tier 4: Audio only (in case video was locked by OBS Studio)
-          try {
-            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          } catch (e4: any) {
-            lastError = e4;
-          }
-        }
+  // Re-sync srcObject whenever preview element mounts or sub-tab switches back
+  useEffect(() => {
+    if (!isLiveStudioOpen) return;
+    const stream = activeMasterStreamRef.current;
+    const videoEl = previewVideoRef.current;
+    if (stream && stream.active && videoEl) {
+      videoEl.muted = true;
+      if (videoEl.srcObject !== stream) {
+        videoEl.srcObject = stream;
       }
+      videoEl.play().catch(() => {});
+      setStreamActive(true);
     }
+  }, [isLiveStudioOpen, streamActive, studioSubTab, activeSourceType]);
 
-    setIsInitializing(false);
+  const refreshMediaDevices = useCallback(async () => {
+    const { cameras, mics } = await listMediaInputDevices();
+    setAvailableCameras(cameras);
+    setAvailableMics(mics);
+    return { cams: cameras, mics };
+  }, []);
 
-    if (stream) {
-      cameraStreamRef.current = stream;
-      setCameraEnabled(true);
-      setActiveSourceType('camera');
-      bindStreamToPreview(stream);
-      setupAudioMeter(stream);
+  // 1. Initialize Camera (Webcam + Mic) via shared video-first capture engine
+  const initCamera = useCallback(
+    async (preferredCameraId?: string, preferredMicId?: string) => {
+      const myNonce = ++cameraInitNonceRef.current;
+      setIsInitializing(true);
       setErrorMessage(null);
       setCameraLockDetected(false);
-      return stream;
-    } else {
-      console.warn('Camera initialization failed:', lastError);
-      if (lastError?.name === 'NotReadableError' || lastError?.message?.includes('in use')) {
-        setCameraLockDetected(true);
-        setErrorMessage(
-          'Your webcam is currently locked by another program (e.g., OBS Studio). You can switch to Screen Share, Studio Test Pattern, or Virtual News Anchor below!'
-        );
-      } else if (lastError?.name === 'NotAllowedError' || lastError?.name === 'PermissionDeniedError') {
-        setErrorMessage(
-          'Camera/Mic permission was not granted. You can use Screen Share, Test Pattern, or the Virtual News Anchor below.'
-        );
-      } else {
-        setErrorMessage(
-          'Could not start webcam. Choose Screen Share, Studio Test Pattern, or Virtual News Anchor below to broadcast!'
-        );
-      }
-      return null;
-    }
-  }, [micEnabled, bindStreamToPreview, setupAudioMeter]);
 
-  // 2. Start Screen Share Ingest (Any screen, display, window, or tab)
+      const targetCamId = preferredCameraId ?? (selectedCameraId || undefined);
+      const targetMicId = preferredMicId ?? (selectedMicId || undefined);
+
+      // Release prior local or context camera capture first so switching cameras or retrying never hits NotReadableError
+      const streamsToRelease: Array<MediaStream | null> = [cameraStreamRef.current];
+      if (
+        liveStudioSourceType === 'camera' &&
+        liveStudioStreamRef.current &&
+        liveStudioStreamRef.current !== cameraStreamRef.current &&
+        liveStudioStreamRef.current !== screenShareStream
+      ) {
+        streamsToRelease.push(liveStudioStreamRef.current);
+      }
+      cameraStreamRef.current = null;
+
+      const res = await acquireWebcamStream({
+        preferredCameraId: targetCamId,
+        preferredMicId: targetMicId,
+        includeAudio: micEnabled,
+        existingStreamsToRelease: streamsToRelease,
+        isCancelled: () => myNonce !== cameraInitNonceRef.current,
+      });
+
+      if (myNonce !== cameraInitNonceRef.current || res.errorCode === 'CANCELLED') {
+        if (res.stream) res.stream.getTracks().forEach((t) => t.stop());
+        return null;
+      }
+
+      setIsInitializing(false);
+      setAvailableCameras(res.cameras);
+      setAvailableMics(res.mics);
+
+      if (res.stream && res.stream.getVideoTracks().length > 0) {
+        const stream = res.stream;
+        if (res.cameraId) setSelectedCameraId(res.cameraId);
+        if (res.micId) setSelectedMicId(res.micId);
+        if (!res.hasAudio && micEnabled) {
+          setMicEnabled(false);
+        }
+
+        const vTrack = stream.getVideoTracks()[0];
+        if (vTrack) {
+          vTrack.onended = () => {
+            if (cameraStreamRef.current === stream) {
+              cameraStreamRef.current = null;
+              setCameraEnabled(false);
+              if (activeMasterStreamRef.current === stream) {
+                bindStreamToPreview(null);
+              }
+            }
+          };
+        }
+
+        cameraStreamRef.current = stream;
+        setScreenShareActive(false);
+        setCameraEnabled(true);
+        setActiveSourceType('camera');
+        bindStreamToPreview(stream);
+        setupAudioMeter(stream);
+        setErrorMessage(null);
+        setCameraLockDetected(false);
+
+        if (isBroadcastingRef.current) {
+          updateLiveStudioStream(stream, 'camera');
+        }
+        return stream;
+      }
+
+      setCameraEnabled(false);
+      bindStreamToPreview(null);
+      setCameraLockDetected(res.errorCode === 'DEVICE_IN_USE');
+      setErrorMessage(
+        res.errorMessage ||
+          'Could not connect webcam. Allow Camera permission or click "Open in New Tab".'
+      );
+      return null;
+    },
+    [
+      micEnabled,
+      selectedCameraId,
+      selectedMicId,
+      liveStudioSourceType,
+      screenShareStream,
+      bindStreamToPreview,
+      setupAudioMeter,
+      updateLiveStudioStream,
+    ]
+  );
+
+  // 2. Start Screen Share Ingest (Unified with BroadcastContext — strictly Display / Window / Tab)
   const startScreenShare = useCallback(async () => {
     setIsInitializing(true);
     setErrorMessage(null);
 
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-      setIsInitializing(false);
-      setErrorMessage(
-        'Screen sharing is not supported by your current browser environment. Please use Google Chrome, Microsoft Edge, or Mozilla Firefox.'
-      );
-      return null;
-    }
-
-    let screenStream: MediaStream | null = null;
-
-    // Strategy 1: Prompt operator for display/window/tab with system audio capture
-    try {
-      screenStream = await navigator.mediaDevices.getDisplayMedia({
-        video: {
-          displaySurface: 'default',
-        } as any,
-        audio: true,
-      });
-    } catch (e1: any) {
-      if (e1?.name === 'NotAllowedError' || e1?.name === 'AbortError') {
-        setIsInitializing(false);
-        return null;
-      }
-      // Strategy 2: Prompt with unconstrained video only (some platforms fail if audio: true is passed)
-      try {
-        screenStream = await navigator.mediaDevices.getDisplayMedia({
-          video: true,
-          audio: false,
-        });
-      } catch (e2: any) {
-        setIsInitializing(false);
-        if (e2?.name === 'NotAllowedError' || e2?.name === 'AbortError') {
-          return null;
-        }
-        console.warn('Screen share permission error:', e2);
-        setErrorMessage(`Screen share could not be started: ${e2?.message || 'Permission denied or display unavailable'}`);
-        return null;
-      }
-    }
+    const screenStream = await contextStartScreenShare({
+      surfaceType: 'monitor',
+      resolution: '1080p',
+      includeAudio: true,
+      includeMic: false,
+      frameRate: 60,
+      routeTo: 'all',
+    });
 
     setIsInitializing(false);
 
-    if (screenStream) {
-      // If screen share lacks an audio track, attach active microphone audio track so voice is broadcast
-      if (!screenStream.getAudioTracks().length) {
-        const micTrack = cameraStreamRef.current?.getAudioTracks()[0];
-        if (micTrack) {
-          try {
-            screenStream.addTrack(micTrack);
-          } catch {}
-        }
-      }
-
+    if (screenStream && screenStream.active) {
+      isBroadcastingRef.current = true;
+      liveStudioStreamRef.current = screenStream;
       screenStreamRef.current = screenStream;
       setScreenShareActive(true);
       setActiveSourceType('screen');
       bindStreamToPreview(screenStream);
       setupAudioMeter(screenStream);
-
-      // If studio is already broadcasting live, immediately push screen share to network player
-      if (isLiveStudioBroadcasting) {
-        updateLiveStudioStream(screenStream);
-      }
-
-      // Handle when operator stops sharing via browser native floating bar
-      const videoTrack = screenStream.getVideoTracks()[0];
-      if (videoTrack) {
-        videoTrack.onended = () => {
-          setScreenShareActive(false);
-          if (cameraStreamRef.current && cameraStreamRef.current.active) {
-            setActiveSourceType('camera');
-            bindStreamToPreview(cameraStreamRef.current);
-            if (isLiveStudioBroadcasting) {
-              updateLiveStudioStream(cameraStreamRef.current);
-            }
-          } else {
-            setActiveSourceType('test_pattern');
-          }
-        };
-      }
-
       return screenStream;
     }
 
+    setErrorMessage(
+      screenShareNotice ||
+        'Screen share was cancelled or blocked by this embedded preview. Click "Open in New Tab" to capture your screen, window, or browser tab.'
+    );
     return null;
-  }, [bindStreamToPreview, setupAudioMeter, isLiveStudioBroadcasting, updateLiveStudioStream]);
-
-  // 3. Studio Broadcast Test Pattern (Color Bars + Digital Clock + Calibration Tone)
-  const startTestPattern = useCallback(() => {
-    if (testPatternAnimRef.current) {
-      cancelAnimationFrame(testPatternAnimRef.current);
-    }
-
-    let canvas = testCanvasRef.current;
-    if (!canvas) {
-      canvas = document.createElement('canvas');
-      canvas.width = 1280;
-      canvas.height = 720;
-      testCanvasRef.current = canvas;
-    }
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-
-    // SMPTE Color Bars
-    const colors = ['#c0c0c0', '#c0c000', '#00c0c0', '#00c000', '#c000c0', '#c00000', '#0000c0'];
-
-    const renderBars = () => {
-      const now = new Date();
-      const timeStr = now.toTimeString().split(' ')[0] + '.' + String(Math.floor(now.getMilliseconds() / 100));
-
-      // Draw Color Bars
-      const barWidth = canvas!.width / colors.length;
-      colors.forEach((col, idx) => {
-        ctx.fillStyle = col;
-        ctx.fillRect(idx * barWidth, 0, barWidth, 480);
-      });
-
-      // Bottom Cast Section
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(0, 480, canvas!.width, 240);
-
-      // Center Overlay Banner
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.88)';
-      ctx.fillRect(80, 200, canvas!.width - 160, 260);
-      ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(80, 200, canvas!.width - 160, 260);
-
-      // Station Text
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 36px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('APEX BROADCAST STUDIO · PGM FEED', canvas!.width / 2, 260);
-
-      ctx.fillStyle = '#38bdf8';
-      ctx.font = '22px monospace';
-      ctx.fillText(broadcastTitle.toUpperCase(), canvas!.width / 2, 310);
-
-      // Live Time Clock
-      ctx.fillStyle = '#22c55e';
-      ctx.font = 'bold 44px monospace';
-      ctx.fillText(`UTC TIME: ${timeStr}`, canvas!.width / 2, 380);
-
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '16px sans-serif';
-      ctx.fillText('STANDBY PLAYSIGNAL · BROADCAST INGEST VERIFIED', canvas!.width / 2, 425);
-
-      testPatternAnimRef.current = requestAnimationFrame(renderBars);
-    };
-
-    renderBars();
-
-    // Capture 30fps stream from canvas
-    const canvasStream = (canvas as any).captureStream ? (canvas as any).captureStream(30) : null;
-    if (canvasStream) {
-      // Add audio calibration tone so VU meter moves and stream contains an audio track
-      try {
-        const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(440, audioCtx.currentTime); // 440 Hz test tone
-        gain.gain.setValueAtTime(0.04, audioCtx.currentTime); // Quiet tone
-        const dest = audioCtx.createMediaStreamDestination();
-        osc.connect(gain);
-        gain.connect(dest);
-        osc.start();
-        testToneOscRef.current = osc;
-
-        const audioTrack = dest.stream.getAudioTracks()[0];
-        if (audioTrack) {
-          canvasStream.addTrack(audioTrack);
-        }
-      } catch (toneErr) {
-        console.warn('Could not attach audio tone:', toneErr);
-      }
-
-      testPatternStreamRef.current = canvasStream;
-      setActiveSourceType('test_pattern');
-      bindStreamToPreview(canvasStream);
-      setupAudioMeter(canvasStream);
-      return canvasStream;
-    }
-    return null;
-  }, [broadcastTitle, bindStreamToPreview, setupAudioMeter]);
-
-  // 4. Virtual Studio News Anchor Simulator
-  const startVirtualAnchor = useCallback(() => {
-    if (anchorAnimRef.current) {
-      cancelAnimationFrame(anchorAnimRef.current);
-    }
-
-    let canvas = anchorCanvasRef.current;
-    if (!canvas) {
-      canvas = document.createElement('canvas');
-      canvas.width = 1280;
-      canvas.height = 720;
-      anchorCanvasRef.current = canvas;
-    }
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-
-    let frame = 0;
-
-    const renderAnchorScene = () => {
-      frame++;
-      const now = new Date();
-      const timeStr = now.toLocaleTimeString();
-
-      // Studio Background: Deep Blue Cyberpunk / Newsroom Grid
-      const gradient = ctx.createLinearGradient(0, 0, canvas!.width, canvas!.height);
-      gradient.addColorStop(0, '#0a0f1d');
-      gradient.addColorStop(0.5, '#0f172a');
-      gradient.addColorStop(1, '#020617');
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, canvas!.width, canvas!.height);
-
-      // Studio Background Digital World Map / Grid Lines
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.15)';
-      ctx.lineWidth = 1;
-      for (let x = 0; x < canvas!.width; x += 60) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, canvas!.height);
-        ctx.stroke();
-      }
-      for (let y = 0; y < canvas!.height; y += 40) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(canvas!.width, y);
-        ctx.stroke();
-      }
-
-      // Studio Hexagonal Anchor Backplate
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(canvas!.width / 2 - 260, 100, 520, 480, 24);
-      ctx.fill();
-      ctx.stroke();
-
-      // Anchor Avatar Silhouette / Icon
-      ctx.fillStyle = '#1e293b';
-      ctx.beginPath();
-      ctx.arc(canvas!.width / 2, 250, 70, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Anchor Shoulders
-      ctx.beginPath();
-      ctx.ellipse(canvas!.width / 2, 430, 160, 110, 0, 0, Math.PI, true);
-      ctx.fill();
-
-      // Anchor Glow Ring
-      ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(canvas!.width / 2, 250, 76, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // Animated Soundwave Equilizer Bars under Anchor
-      const barCount = 20;
-      const barWidth = 14;
-      const startX = canvas!.width / 2 - (barCount * (barWidth + 4)) / 2;
-      for (let i = 0; i < barCount; i++) {
-        const height = 15 + Math.sin(frame * 0.15 + i * 0.5) * 25 + Math.random() * 8;
-        ctx.fillStyle = i % 2 === 0 ? '#38bdf8' : '#ef4444';
-        ctx.fillRect(startX + i * (barWidth + 4), 510 - height, barWidth, height);
-      }
-
-      // Anchor Name Badge
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 24px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(broadcasterName.toUpperCase(), canvas!.width / 2, 360);
-
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '14px monospace';
-      ctx.fillText('APEX BROADCAST NETWORK · ANCHOR DESK', canvas!.width / 2, 388);
-
-      // Top Station Banner
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
-      ctx.fillRect(0, 0, canvas!.width, 60);
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(0, 58, canvas!.width, 2);
-
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 20px monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText('🔴 LIVE ON AIR · APEX STUDIOS', 40, 38);
-
-      ctx.textAlign = 'right';
-      ctx.fillStyle = '#22c55e';
-      ctx.fillText(timeStr, canvas!.width - 40, 38);
-
-      anchorAnimRef.current = requestAnimationFrame(renderAnchorScene);
-    };
-
-    renderAnchorScene();
-
-    const canvasStream = (canvas as any).captureStream ? (canvas as any).captureStream(30) : null;
-    if (canvasStream) {
-      // Add simulated studio audio tone
-      try {
-        const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(220, audioCtx.currentTime);
-        gain.gain.setValueAtTime(0.03, audioCtx.currentTime);
-        const dest = audioCtx.createMediaStreamDestination();
-        osc.connect(gain);
-        gain.connect(dest);
-        osc.start();
-        const audioTrack = dest.stream.getAudioTracks()[0];
-        if (audioTrack) {
-          canvasStream.addTrack(audioTrack);
-        }
-      } catch {}
-
-      virtualAnchorStreamRef.current = canvasStream;
-      setActiveSourceType('virtual_anchor');
-      bindStreamToPreview(canvasStream);
-      setupAudioMeter(canvasStream);
-      return canvasStream;
-    }
-    return null;
-  }, [broadcasterName, bindStreamToPreview, setupAudioMeter]);
+  }, [contextStartScreenShare, screenShareNotice, bindStreamToPreview, setupAudioMeter]);
 
   // 5. Ingest Live TV Program Screen (PGM On-Air Feed)
   const startLiveTvSource = useCallback(
@@ -635,7 +399,7 @@ export const LiveStudioModal: React.FC = () => {
       const now = Date.now();
       const currentProg =
         targetCh?.programs?.find((p: any) => now >= p.startTime && now < p.endTime) || targetCh?.programs?.[0];
-      const targetUrl = currentProg?.streamUrl || 'https://test-streams.mux.dev/test_001/stream.m3u8';
+      const targetUrl = currentProg?.streamUrl || '/master_broadcast_feed.mp4';
 
       // If aux video element is available, attempt direct playback and stream capture
       if (
@@ -657,7 +421,7 @@ export const LiveStudioModal: React.FC = () => {
             setActiveSourceType('live_tv');
             bindStreamToPreview(vidStream);
             setupAudioMeter(vidStream);
-            if (isLiveStudioBroadcasting) updateLiveStudioStream(vidStream);
+            if (isLiveStudioBroadcasting) updateLiveStudioStream(vidStream, 'live_tv');
             return vidStream;
           }
         } catch (err) {
@@ -678,7 +442,7 @@ export const LiveStudioModal: React.FC = () => {
       if (!ctx) return null;
 
       let frame = 0;
-      const chName = targetCh?.channelName || 'Apex Linear Network';
+      const chName = targetCh?.channelName || 'Book Kaaro TV Network';
       const chNum = targetCh?.channelNumber || '101';
       const progTitle = currentProg?.title || 'Live Flagship Broadcast';
 
@@ -790,7 +554,7 @@ export const LiveStudioModal: React.FC = () => {
         setActiveSourceType('live_tv');
         bindStreamToPreview(canvasStream);
         setupAudioMeter(canvasStream);
-        if (isLiveStudioBroadcasting) updateLiveStudioStream(canvasStream);
+        if (isLiveStudioBroadcasting) updateLiveStudioStream(canvasStream, 'live_tv');
         return canvasStream;
       }
       return null;
@@ -832,7 +596,7 @@ export const LiveStudioModal: React.FC = () => {
       }
 
       if (!targetUrl) {
-        targetUrl = 'https://test-streams.mux.dev/test_001/stream.m3u8';
+        targetUrl = '/master_broadcast_feed.mp4';
       }
 
       // Play in aux video and capture stream
@@ -857,7 +621,7 @@ export const LiveStudioModal: React.FC = () => {
             setActiveSourceType('vod');
             bindStreamToPreview(vidStream);
             setupAudioMeter(vidStream);
-            if (isLiveStudioBroadcasting) updateLiveStudioStream(vidStream);
+            if (isLiveStudioBroadcasting) updateLiveStudioStream(vidStream, 'vod');
             return vidStream;
           }
         } catch (err) {
@@ -961,7 +725,7 @@ export const LiveStudioModal: React.FC = () => {
         setActiveSourceType('vod');
         bindStreamToPreview(canvasStream);
         setupAudioMeter(canvasStream);
-        if (isLiveStudioBroadcasting) updateLiveStudioStream(canvasStream);
+        if (isLiveStudioBroadcasting) updateLiveStudioStream(canvasStream, 'vod');
         return canvasStream;
       }
       return null;
@@ -978,71 +742,191 @@ export const LiveStudioModal: React.FC = () => {
     ]
   );
 
-  // Clean up streams
-  const cleanupStreams = useCallback(() => {
+  const isBroadcastingRef = useRef<boolean>(isLiveStudioBroadcasting);
+  const isScreenSharingRef = useRef<boolean>(isScreenSharing);
+  const liveStudioStreamRef = useRef<MediaStream | null>(liveStudioStream);
+  const screenShareStreamRef = useRef<MediaStream | null>(screenShareStream);
+  useEffect(() => {
+    isBroadcastingRef.current = isLiveStudioBroadcasting;
+    isScreenSharingRef.current = isScreenSharing;
+    liveStudioStreamRef.current = liveStudioStream;
+    screenShareStreamRef.current = screenShareStream;
+  }, [isLiveStudioBroadcasting, isScreenSharing, liveStudioStream, screenShareStream]);
+
+  useEffect(() => {
+    youtubePushStatusRef.current = youtubePushStatus;
+  }, [youtubePushStatus]);
+
+  // Real-time YouTube FFmpeg telemetry & instant <1s crash feedback
+  useEffect(() => {
+    if (!isLiveStudioOpen) return;
+    let active = true;
+
+    const applyYtStatus = (data: any, isInitialCheck: boolean) => {
+      if (!active || !data) return;
+      const live = Boolean(data.isLive);
+      const session = data.session || null;
+      if (live) {
+        lastSeenYtErrRef.current = '';
+        setYoutubePushStatus('active');
+        if (session?.youtubeWatchUrl) {
+          const bId = session.youtubeWatchUrl.split('v=')?.[1];
+          if (bId) setYoutubeBroadcastId(bId);
+        }
+      } else if (
+        session &&
+        (session.health === 'ERROR' || session.lastError) &&
+        (!isInitialCheck ||
+          youtubePushStatusRef.current === 'pushing' ||
+          youtubePushStatusRef.current === 'active')
+      ) {
+        const msg =
+          session.lastError ||
+          'YouTube Live encoder stopped unexpectedly. Verify your Stream Key and RTMPS settings.';
+        setYoutubePushStatus('error');
+        if (lastSeenYtErrRef.current !== msg) {
+          lastSeenYtErrRef.current = msg;
+          setErrorMessage(msg);
+        }
+      } else if (youtubePushStatusRef.current === 'active') {
+        setYoutubePushStatus('idle');
+      }
+    };
+
+    fetch('/api/stream/youtube/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => applyYtStatus(d, true))
+      .catch(() => {});
+
+    let es: EventSource | null = null;
+    if (typeof EventSource !== 'undefined') {
+      es = new EventSource('/api/stream/youtube/telemetry-stream');
+      es.onmessage = (ev) => {
+        if (!active) return;
+        try {
+          applyYtStatus(JSON.parse(ev.data), false);
+        } catch {}
+      };
+    }
+
+    return () => {
+      active = false;
+      if (es) es.close();
+    };
+  }, [isLiveStudioOpen, setYoutubeBroadcastId]);
+
+  // Clean up streams (preserves active on-air broadcast or screen share when closing modal)
+  const cleanupStreams = useCallback((preserveActiveBroadcast = false) => {
+    cameraInitNonceRef.current += 1;
     if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
-    if (testPatternAnimRef.current) cancelAnimationFrame(testPatternAnimRef.current);
-    if (anchorAnimRef.current) cancelAnimationFrame(anchorAnimRef.current);
-    if (tvAnimRef.current) cancelAnimationFrame(tvAnimRef.current);
-    if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
-    if (testToneOscRef.current) {
-      try {
-        testToneOscRef.current.stop();
-      } catch {}
-      testToneOscRef.current = null;
+    if (!preserveActiveBroadcast) {
+      if (tvAnimRef.current) cancelAnimationFrame(tvAnimRef.current);
+      if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
     }
     if (audioContextRef.current) {
       audioContextRef.current.close().catch(() => {});
       audioContextRef.current = null;
     }
 
-    if (cameraStreamRef.current) {
-      cameraStreamRef.current.getTracks().forEach((t) => t.stop());
-      cameraStreamRef.current = null;
-    }
-    if (screenStreamRef.current) {
-      screenStreamRef.current.getTracks().forEach((t) => t.stop());
-      screenStreamRef.current = null;
-    }
-    if (auxStreamRef.current) {
-      auxStreamRef.current.getTracks().forEach((t) => t.stop());
-      auxStreamRef.current = null;
-    }
-    if (testPatternStreamRef.current) {
-      testPatternStreamRef.current.getTracks().forEach((t) => t.stop());
-      testPatternStreamRef.current = null;
-    }
-    if (virtualAnchorStreamRef.current) {
-      virtualAnchorStreamRef.current.getTracks().forEach((t) => t.stop());
-      virtualAnchorStreamRef.current = null;
-    }
+    const activeBroadcastStream = preserveActiveBroadcast ? liveStudioStreamRef.current : null;
+    const activeScreenStream = preserveActiveBroadcast ? screenShareStreamRef.current : null;
+    const stopIfNotLive = (ref: React.MutableRefObject<MediaStream | null>) => {
+      if (
+        ref.current &&
+        ref.current !== activeBroadcastStream &&
+        ref.current !== activeScreenStream
+      ) {
+        ref.current.getTracks().forEach((t) => {
+          t.onended = null;
+          t.stop();
+        });
+        ref.current = null;
+      }
+    };
 
-    if (auxVideoRef.current) {
-      try {
-        auxVideoRef.current.pause();
-        auxVideoRef.current.src = '';
-      } catch {}
-    }
+    stopIfNotLive(cameraStreamRef);
+    stopIfNotLive(screenStreamRef);
+    stopIfNotLive(auxStreamRef);
 
-    activeMasterStreamRef.current = null;
-    setStreamActive(false);
+    if (!preserveActiveBroadcast) {
+      if (auxVideoRef.current) {
+        try {
+          auxVideoRef.current.pause();
+          auxVideoRef.current.src = '';
+        } catch {}
+      }
+
+      if (livePipeResetCleanupRef.current) {
+        livePipeResetCleanupRef.current();
+        livePipeResetCleanupRef.current = null;
+      }
+      if (livePipeRecorderRef.current && livePipeRecorderRef.current.state !== 'inactive') {
+        try {
+          livePipeRecorderRef.current.ondataavailable = null;
+          livePipeRecorderRef.current.stop();
+        } catch {}
+        livePipeRecorderRef.current = null;
+      }
+      if (livePipeAudioCtxRef.current) {
+        livePipeAudioCtxRef.current.close().catch(() => {});
+        livePipeAudioCtxRef.current = null;
+      }
+
+      activeMasterStreamRef.current = null;
+      setStreamActive(false);
+    }
   }, []);
 
-  // Modal open effect
+  // Modal open effect: rebind matching live broadcast stream if already on-air, otherwise connect camera
   useEffect(() => {
     if (isLiveStudioOpen) {
-      initCamera();
+      const existingLive = liveStudioStreamRef.current || screenShareStreamRef.current;
+      const isLiveValid =
+        (isBroadcastingRef.current || isScreenSharingRef.current) &&
+        existingLive &&
+        existingLive.active &&
+        existingLive.getVideoTracks().some((t) => t.readyState === 'live');
+
+      if (isLiveValid && (isScreenSharing || liveStudioSourceType === 'screen')) {
+        screenStreamRef.current = existingLive;
+        setScreenShareActive(true);
+        setActiveSourceType('screen');
+        bindStreamToPreview(existingLive);
+        setupAudioMeter(existingLive);
+      } else if (isLiveValid && liveStudioSourceType === 'live_tv') {
+        auxStreamRef.current = existingLive;
+        setScreenShareActive(false);
+        setActiveSourceType('live_tv');
+        bindStreamToPreview(existingLive);
+        setupAudioMeter(existingLive);
+      } else if (isLiveValid && liveStudioSourceType === 'vod') {
+        auxStreamRef.current = existingLive;
+        setScreenShareActive(false);
+        setActiveSourceType('vod');
+        bindStreamToPreview(existingLive);
+        setupAudioMeter(existingLive);
+      } else if (isLiveValid && !isScreenSharing && liveStudioSourceType === 'camera' && existingLive) {
+        cameraStreamRef.current = existingLive;
+        setCameraEnabled(true);
+        setScreenShareActive(false);
+        setActiveSourceType('camera');
+        bindStreamToPreview(existingLive);
+        setupAudioMeter(existingLive);
+        void refreshMediaDevices();
+      } else {
+        void initCamera();
+      }
     } else {
-      cleanupStreams();
+      cleanupStreams(isBroadcastingRef.current || isScreenSharingRef.current);
     }
     return () => {
-      cleanupStreams();
+      cleanupStreams(isBroadcastingRef.current || isScreenSharingRef.current);
     };
   }, [isLiveStudioOpen]);
 
   // Toggle Camera
   const toggleCamera = async () => {
-    if (!cameraStreamRef.current) {
+    if (!cameraStreamRef.current || !cameraStreamRef.current.active) {
       await initCamera();
       return;
     }
@@ -1063,36 +947,47 @@ export const LiveStudioModal: React.FC = () => {
       if (audioTrack) {
         audioTrack.enabled = !audioTrack.enabled;
         setMicEnabled(audioTrack.enabled);
+        return;
       }
     }
+    setMicEnabled((prev) => !prev);
   };
 
-  // Switch to Screen Share
+  // Switch to Screen Share (kept completely separate from Webcam input)
   const handleSelectScreenSource = async () => {
     let stream = screenStreamRef.current;
     if (stream && stream.active) {
+      setScreenShareActive(true);
       setActiveSourceType('screen');
       bindStreamToPreview(stream);
+      if (isLiveStudioBroadcasting) {
+        updateLiveStudioStream(stream, 'screen');
+      }
     } else {
-      stream = await startScreenShare();
-    }
-    if (stream && isLiveStudioBroadcasting) {
-      updateLiveStudioStream(stream);
+      await startScreenShare();
     }
   };
 
-  // Switch to Camera Source
-  const handleSelectCameraSource = async () => {
+  // Switch to Camera Source (clears any screen share overlay so webcam is shown directly)
+  const handleSelectCameraSource = async (overrideCameraId?: string) => {
     setScreenShareActive(false);
-    let stream = cameraStreamRef.current;
-    if (stream && stream.active) {
+    if (screenStreamRef.current && screenStreamRef.current !== liveStudioStreamRef.current) {
+      try {
+        screenStreamRef.current.getTracks().forEach((t) => t.stop());
+      } catch {}
+      screenStreamRef.current = null;
+    }
+    let stream = !overrideCameraId ? cameraStreamRef.current : null;
+    if (stream && stream.active && stream.getVideoTracks().some((t) => t.readyState === 'live')) {
+      setCameraEnabled(true);
       setActiveSourceType('camera');
       bindStreamToPreview(stream);
+      setupAudioMeter(stream);
+      if (isLiveStudioBroadcasting) {
+        updateLiveStudioStream(stream, 'camera');
+      }
     } else {
-      stream = await initCamera();
-    }
-    if (stream && isLiveStudioBroadcasting) {
-      updateLiveStudioStream(stream);
+      await initCamera(overrideCameraId);
     }
   };
 
@@ -1108,26 +1003,230 @@ export const LiveStudioModal: React.FC = () => {
     startVodSource(vodIdOrUrl);
   };
 
+  const stopYouTubeLivePipe = useCallback(() => {
+    livePipeNonceRef.current += 1;
+    if (livePipeResetCleanupRef.current) {
+      livePipeResetCleanupRef.current();
+      livePipeResetCleanupRef.current = null;
+    }
+    if (livePipeRecorderRef.current) {
+      try {
+        livePipeRecorderRef.current.ondataavailable = null;
+        if (livePipeRecorderRef.current.state !== 'inactive') {
+          livePipeRecorderRef.current.stop();
+        }
+      } catch {}
+      livePipeRecorderRef.current = null;
+    }
+    if (livePipeAudioCtxRef.current) {
+      livePipeAudioCtxRef.current.close().catch(() => {});
+      livePipeAudioCtxRef.current = null;
+    }
+  }, []);
+
+  const startYouTubeLivePipe = useCallback(
+    async (stream: MediaStream | null): Promise<boolean> => {
+      stopYouTubeLivePipe();
+      if (!stream || typeof MediaRecorder === 'undefined') return false;
+      try {
+        if (stream.getAudioTracks().length === 0) {
+          try {
+            const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+            if (AudioContextClass) {
+              const aCtx = new AudioContextClass();
+              if (aCtx.state === 'suspended') {
+                await aCtx.resume().catch(() => {});
+              }
+              const dest = aCtx.createMediaStreamDestination();
+              const osc = aCtx.createOscillator();
+              const gain = aCtx.createGain();
+              osc.type = 'sine';
+              osc.frequency.setValueAtTime(1, aCtx.currentTime);
+              gain.gain.setValueAtTime(0.000015, aCtx.currentTime);
+              osc.connect(gain);
+              gain.connect(dest);
+              osc.start();
+              dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
+              livePipeAudioCtxRef.current = aCtx;
+            }
+          } catch {}
+        }
+
+        const spawnPipeRecorder = async () => {
+          const myNonce = ++livePipeNonceRef.current;
+          const prevRec = livePipeRecorderRef.current;
+          livePipeRecorderRef.current = null;
+          if (prevRec && prevRec.state !== 'inactive') {
+            await new Promise<void>((resStop) => {
+              let finished = false;
+              const done = () => {
+                if (finished) return;
+                finished = true;
+                resStop();
+              };
+              const t = setTimeout(done, 250);
+              prevRec.ondataavailable = null;
+              prevRec.onstop = () => {
+                clearTimeout(t);
+                done();
+              };
+              try {
+                prevRec.stop();
+              } catch {
+                clearTimeout(t);
+                done();
+              }
+            });
+          }
+          if (myNonce !== livePipeNonceRef.current || !stream.active) return;
+
+          let activeGen = 0;
+          try {
+            const resetRes = await fetch('/api/stream/screen-relay-reset', { method: 'POST' });
+            if (resetRes.ok) {
+              const resetData = await resetRes.json();
+              activeGen = Number(resetData?.generation) || 0;
+            }
+          } catch {}
+          if (myNonce !== livePipeNonceRef.current || !stream.active) return;
+
+          let pipeMime = 'video/webm';
+          if (MediaRecorder.isTypeSupported) {
+            if (MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')) {
+              pipeMime = 'video/webm;codecs=vp8,opus';
+            } else if (MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')) {
+              pipeMime = 'video/webm;codecs=vp9,opus';
+            } else if (MediaRecorder.isTypeSupported('video/webm;codecs=vp8')) {
+              pipeMime = 'video/webm;codecs=vp8';
+            }
+          }
+
+          const pipeRecorder = new MediaRecorder(stream, {
+            mimeType: pipeMime,
+            videoBitsPerSecond: 3500000,
+          });
+          pipeRecorder.ondataavailable = (ev) => {
+            if (myNonce !== livePipeNonceRef.current) return;
+            if (ev.data && ev.data.size > 0) {
+              fetch('/api/stream/youtube/live-chunk', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/octet-stream',
+                  ...(activeGen > 0 ? { 'X-Live-Pipe-Gen': String(activeGen) } : {}),
+                },
+                body: ev.data,
+              }).catch(() => {});
+            }
+          };
+          pipeRecorder.start(500);
+          livePipeRecorderRef.current = pipeRecorder;
+        };
+
+        window.dispatchEvent(new CustomEvent('apex:claim-live-pipe', { detail: { owner: 'live-studio' } }));
+        await spawnPipeRecorder();
+
+        const onResetPipe = () => {
+          if (stream && stream.active) {
+            void spawnPipeRecorder().catch(() => {});
+          }
+        };
+        const onClaimPipe = (ev: Event) => {
+          const owner = (ev as CustomEvent)?.detail?.owner;
+          if (owner && owner !== 'live-studio') {
+            stopYouTubeLivePipe();
+          }
+        };
+        window.addEventListener('apex:reset-live-pipe-recorder', onResetPipe);
+        window.addEventListener('apex:claim-live-pipe', onClaimPipe);
+        livePipeResetCleanupRef.current = () => {
+          window.removeEventListener('apex:reset-live-pipe-recorder', onResetPipe);
+          window.removeEventListener('apex:claim-live-pipe', onClaimPipe);
+        };
+
+        return true;
+      } catch (err) {
+        console.warn('YouTube live-pipe recorder error:', err);
+        return false;
+      }
+    },
+    [stopYouTubeLivePipe]
+  );
+
   // Helper to determine active playable URL for YouTube relay
   const getActiveRelaySourceUrl = useCallback(() => {
+    const normalizeUrlForRelay = (rawUrl: string) => {
+      const cleaned = rawUrl.trim();
+      const driveMatch =
+        cleaned.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/) ||
+        cleaned.match(/drive\.google\.com\/open\?id=([a-zA-Z0-9_-]+)/) ||
+        cleaned.match(/\/api\/drive\/media\/([a-zA-Z0-9_-]+)/);
+      if (driveMatch?.[1] && googleAccessToken) {
+        return `/api/drive/media/${driveMatch[1]}?access_token=${encodeURIComponent(googleAccessToken)}`;
+      }
+      return cleaned;
+    };
+
     if (activeSourceType === 'vod') {
       const foundVod = vodCatalog?.find((v) => v.id === selectedVodId);
-      return customVodUrl || foundVod?.streamUrl || 'https://test-streams.mux.dev/test_001/stream.m3u8';
+      const preferred =
+        (foundVod as any)?.serverStreamUrl ||
+        customVodUrl ||
+        foundVod?.streamUrl;
+      if (preferred && !preferred.startsWith('blob:')) {
+        return normalizeUrlForRelay(preferred);
+      }
+      if (activeMasterStreamRef.current?.active) {
+        return 'live-pipe';
+      }
+      return '/master_broadcast_feed.mp4';
     }
     if (activeSourceType === 'live_tv') {
       const currentCh = channels.find((c) => c.channelId === liveTvChannelId) || channels[0];
       const now = Date.now();
       const prog =
         currentCh?.programs?.find((p: any) => now >= p.startTime && now < p.endTime) || currentCh?.programs?.[0];
-      return prog?.streamUrl || 'https://test-streams.mux.dev/test_001/stream.m3u8';
+      const resolved = (prog as any)?.serverStreamUrl || prog?.streamUrl || '/master_broadcast_feed.mp4';
+      return normalizeUrlForRelay(resolved);
     }
-    return 'https://test-streams.mux.dev/test_001/stream.m3u8';
-  }, [activeSourceType, vodCatalog, selectedVodId, customVodUrl, channels, liveTvChannelId]);
+    // Camera, Screen Share, Virtual Anchor, Test Pattern stream live via WebM pipe
+    return 'live-pipe';
+  }, [activeSourceType, vodCatalog, selectedVodId, customVodUrl, channels, liveTvChannelId, googleAccessToken]);
 
   // Push Active Studio Feed to YouTube Encoder
-  const handlePushCurrentFeedToYouTube = async () => {
+  const handlePushCurrentFeedToYouTube = async (overrideStream?: MediaStream | null) => {
+    const cleanKey = (youtubeStreamKey || '').trim();
+    if (!cleanKey) {
+      setErrorMessage('Please enter your YouTube Stream Key before pushing live to YouTube.');
+      setYoutubePushStatus('error');
+      return;
+    }
+
+    lastSeenYtErrRef.current = '';
+    setErrorMessage(null);
     setYoutubePushStatus('pushing');
     const sourceUrl = getActiveRelaySourceUrl();
+
+    let streamForPipe = overrideStream || activeMasterStreamRef.current;
+    if (sourceUrl === 'live-pipe' && (!streamForPipe || !streamForPipe.active)) {
+      if (activeSourceType === 'screen') {
+        streamForPipe = await startScreenShare();
+      } else {
+        streamForPipe = await initCamera();
+      }
+      if (!streamForPipe || !streamForPipe.active) {
+        setYoutubePushStatus('idle');
+        return;
+      }
+    }
+
+    // Ensure BroadcastContext keeps the stream and persistent WebM live-pipe alive even if this modal closes
+    if (sourceUrl === 'live-pipe' && streamForPipe && streamForPipe.active && !isLiveStudioBroadcasting) {
+      isBroadcastingRef.current = true;
+      liveStudioStreamRef.current = streamForPipe;
+      startLiveStudioBroadcast(streamForPipe, broadcastTitle, activeSourceType, targetChannelId);
+    }
+
+    stopYouTubeLivePipe();
 
     try {
       const res = await fetch('/api/stream/youtube/start', {
@@ -1136,11 +1235,11 @@ export const LiveStudioModal: React.FC = () => {
         body: JSON.stringify({
           channelId: targetChannelId,
           channelName: broadcastTitle,
-          streamKey: youtubeStreamKey || 'apex-tv-live-9482-k8x1-yt99',
-          serverUrl: 'rtmps://a.rtmp.youtube.com:443/live2',
+          streamKey: cleanKey,
+          serverUrl: 'rtmps://a.rtmps.youtube.com:443/live2',
           resolution: '1920x1080',
-          fps: 60,
-          bitrateKbps: 6000,
+          fps: 30,
+          bitrateKbps: 4500,
           sourceStreamUrl: sourceUrl,
           youtubeBroadcastId: youtubeBroadcastId || 'RyUoz0-hRLk',
         }),
@@ -1148,33 +1247,42 @@ export const LiveStudioModal: React.FC = () => {
 
       const data = await res.json();
       if (res.ok && data.success) {
+        if (sourceUrl === 'live-pipe' && streamForPipe) {
+          // Reset persistent BroadcastContext live-pipe recorder immediately to deliver fresh EBML header + keyframe
+          window.dispatchEvent(new CustomEvent('apex:reset-live-pipe-recorder'));
+        }
         setYoutubePushStatus('active');
         if (data?.session?.youtubeWatchUrl) {
           const bId = data.session.youtubeWatchUrl.split('v=')?.[1];
           if (bId) setYoutubeBroadcastId(bId);
         }
       } else {
+        setErrorMessage(data?.error || 'Failed to start YouTube encoder.');
         setYoutubePushStatus('error');
       }
     } catch {
+      setErrorMessage('Network error while connecting to YouTube relay.');
       setYoutubePushStatus('error');
     }
+  };
+
+  const handleStopYouTubeRelay = async () => {
+    stopYouTubeLivePipe();
+    try {
+      await fetch('/api/stream/youtube/stop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channelId: targetChannelId }),
+      });
+    } catch {}
+    setYoutubePushStatus('idle');
   };
 
   // Start Broadcasting to Network
   const handleStartBroadcast = async () => {
     setErrorMessage(null);
 
-    // Force linear mode so TV player immediately switches to live PGM stream
-    setViewingMode('linear');
-    if (setSelectedVodProgram) setSelectedVodProgram(null);
-
-    // Ensure target channel is switched in context
-    if (targetChannelId && targetChannelId !== activeChannelId) {
-      setActiveChannelId(targetChannelId);
-    }
-
-    // Pick active stream or auto-initialize
+    // Pick active stream for the chosen source — NEVER substitute a test pattern on failure
     let activeStream = activeMasterStreamRef.current;
 
     if (!activeStream || !activeStream.active) {
@@ -1184,22 +1292,28 @@ export const LiveStudioModal: React.FC = () => {
         activeStream = startLiveTvSource();
       } else if (activeSourceType === 'vod') {
         activeStream = startVodSource();
-      } else if (activeSourceType === 'virtual_anchor') {
-        activeStream = startVirtualAnchor();
-      } else if (activeSourceType === 'test_pattern') {
-        activeStream = startTestPattern();
       } else {
         activeStream = await initCamera();
       }
-
-      if (!activeStream) {
-        activeStream = startTestPattern();
-      }
     }
 
-    if (!activeStream) {
-      setErrorMessage('Please select an ingest source to broadcast.');
+    if (!activeStream || !activeStream.active) {
+      setErrorMessage((prev) =>
+        prev ||
+        (activeSourceType === 'camera'
+          ? 'Webcam could not be connected. Allow Camera access or click "Open in New Tab".'
+          : 'Screen capture could not be started. Allow screen capture or click "Open in New Tab".')
+      );
       return;
+    }
+
+    // Force linear mode so TV player immediately switches to live PGM stream
+    setViewingMode('linear');
+    if (setSelectedVodProgram) setSelectedVodProgram(null);
+
+    // Ensure target channel is switched in context
+    if (targetChannelId && targetChannelId !== activeChannelId) {
+      setActiveChannelId(targetChannelId);
     }
 
     recordedChunksRef.current = [];
@@ -1248,12 +1362,12 @@ export const LiveStudioModal: React.FC = () => {
       setRecordedDurationSeconds((s) => s + 1);
     }, 1000);
 
-    // Call context to route live stream to Main Program
-    startLiveStudioBroadcast(activeStream, broadcastTitle);
+    // Call context to route live stream to Main Program on selected target channel
+    startLiveStudioBroadcast(activeStream, broadcastTitle, activeSourceType, targetChannelId);
 
     // Simultaneous YouTube Push if requested
     if (simulcastToYoutube) {
-      handlePushCurrentFeedToYouTube();
+      handlePushCurrentFeedToYouTube(activeStream);
     }
   };
 
@@ -1264,12 +1378,19 @@ export const LiveStudioModal: React.FC = () => {
       timerIntervalRef.current = null;
     }
 
+    stopYouTubeLivePipe();
+
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
     }
 
-    if (simulcastToYoutube) {
+    if (simulcastToYoutube || youtubePushStatus === 'active') {
       try {
+        fetch('/api/stream/youtube/stop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ channelId: targetChannelId }),
+        }).catch(() => {});
         fetch('/api/simulcast/stop', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1407,7 +1528,7 @@ export const LiveStudioModal: React.FC = () => {
   if (!isLiveStudioOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+    <div className="fixed inset-0 z-[110] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
       <div className="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-4xl max-h-[94vh] flex flex-col shadow-2xl overflow-hidden animate-fadeIn my-auto">
         {/* Header */}
         <div className="bg-slate-950 px-6 py-4 border-b border-slate-800 flex items-center justify-between">
@@ -1417,7 +1538,7 @@ export const LiveStudioModal: React.FC = () => {
             </div>
             <div>
               <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
-                <span>Apex In-Browser Broadcast Studio</span>
+                <span>Book Kaaro In-Browser Broadcast Studio</span>
                 <span className="text-[10px] bg-red-950 text-red-400 border border-red-800/80 px-2 py-0.5 rounded font-mono font-bold flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
                   <span>NO OBS REQUIRED</span>
@@ -1444,7 +1565,7 @@ export const LiveStudioModal: React.FC = () => {
 
             <button
               type="button"
-              onClick={handleSelectCameraSource}
+              onClick={() => handleSelectCameraSource()}
               className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition-all ${
                 activeSourceType === 'camera'
                   ? 'bg-blue-600 text-white shadow-md shadow-blue-900/40'
@@ -1452,7 +1573,7 @@ export const LiveStudioModal: React.FC = () => {
               }`}
             >
               <Video className="w-3.5 h-3.5" />
-              <span>🎥 Webcam</span>
+              <span>Webcam &amp; Mic</span>
             </button>
 
             <button
@@ -1460,12 +1581,12 @@ export const LiveStudioModal: React.FC = () => {
               onClick={handleSelectScreenSource}
               className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition-all ${
                 activeSourceType === 'screen'
-                  ? 'bg-blue-600 text-white shadow-md shadow-blue-900/40'
+                  ? 'bg-cyan-600 text-black shadow-md shadow-cyan-900/40'
                   : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
               }`}
             >
               <Monitor className="w-3.5 h-3.5" />
-              <span>🖥️ Share Screen</span>
+              <span>Share Screen (Separate)</span>
             </button>
 
             <button
@@ -1479,7 +1600,7 @@ export const LiveStudioModal: React.FC = () => {
               title="Ingest the live broadcast television feed (sports, news, or keynotes)"
             >
               <Radio className="w-3.5 h-3.5" />
-              <span>📺 Live TV (PGM)</span>
+              <span>Live TV (PGM)</span>
             </button>
 
             <button
@@ -1493,35 +1614,7 @@ export const LiveStudioModal: React.FC = () => {
               title="Stream any uploaded video file or catalog program"
             >
               <Film className="w-3.5 h-3.5" />
-              <span>🎬 VOD & Uploads</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={startTestPattern}
-              className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition-all ${
-                activeSourceType === 'test_pattern'
-                  ? 'bg-amber-600 text-white shadow-md shadow-amber-900/40'
-                  : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
-              }`}
-              title="Broadcast Test Slate with SMPTE color bars and real-time clock"
-            >
-              <Tv className="w-3.5 h-3.5" />
-              <span>📺 Test Pattern</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={startVirtualAnchor}
-              className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition-all ${
-                activeSourceType === 'virtual_anchor'
-                  ? 'bg-purple-600 text-white shadow-md shadow-purple-900/40'
-                  : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
-              }`}
-              title="Virtual news anchor desk simulator"
-            >
-              <User className="w-3.5 h-3.5" />
-              <span>👤 Virtual Anchor</span>
+              <span>VOD &amp; Uploads</span>
             </button>
           </div>
 
@@ -1555,26 +1648,37 @@ export const LiveStudioModal: React.FC = () => {
             {/* Live Video Feed */}
             <video
               ref={previewVideoRef}
+              autoPlay
               muted
               playsInline
-              className={`w-full h-full object-cover ${streamActive ? 'block' : 'hidden'}`}
+              onLoadedMetadata={(e) => {
+                e.currentTarget.muted = true;
+                e.currentTarget.play().catch(() => {});
+              }}
+              className={`w-full h-full object-cover transition-opacity duration-150 ${
+                streamActive ? 'opacity-100' : 'opacity-0 pointer-events-none'
+              }`}
             />
 
             {/* Standby / No Camera Feed State */}
             {!streamActive && (
               <div className="absolute inset-0 bg-gradient-to-b from-slate-950 via-slate-900 to-black p-6 flex flex-col items-center justify-center text-center space-y-4">
                 <div className="w-16 h-16 rounded-2xl bg-blue-600/10 border border-blue-500/30 flex items-center justify-center">
-                  <Radio className="w-8 h-8 text-blue-400 animate-pulse" />
+                  <Video className="w-8 h-8 text-blue-400" />
                 </div>
 
-                <div className="max-w-md space-y-1">
-                  <h4 className="text-base font-bold text-white">Broadcast Ingest Standby</h4>
-                  <p className="text-xs text-slate-400 leading-relaxed">
+                <div className="max-w-lg space-y-1.5">
+                  <h4 className="text-base font-bold text-white">
+                    {errorMessage ? 'Camera / Capture Connection Required' : 'Broadcast Ingest Standby'}
+                  </h4>
+                  <p className="text-xs text-slate-300 leading-relaxed">
                     {isInitializing
-                      ? 'Connecting hardware camera and microphone feed...'
+                      ? 'Connecting hardware webcam and studio microphone...'
+                      : errorMessage
+                      ? errorMessage
                       : cameraLockDetected
-                      ? 'Webcam is in use by another program (OBS). Choose Screen Share, Live TV, VOD, or Test Pattern below!'
-                      : 'Connect your webcam, share your screen/slides, ingest Live TV, or stream an uploaded video to broadcast.'}
+                      ? 'Webcam is in use by another app or tab. Close it and click Retry Webcam, or choose Share Screen / Live TV / VOD.'
+                      : 'Click "Connect Webcam" below to prompt browser camera access, or choose Share Screen (kept separate), Live TV, or VOD.'}
                   </p>
                 </div>
 
@@ -1582,21 +1686,21 @@ export const LiveStudioModal: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2 max-w-xl">
                   <button
                     type="button"
-                    onClick={handleSelectCameraSource}
+                    onClick={() => void initCamera()}
                     disabled={isInitializing}
-                    className="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-lg transition-all"
+                    className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-lg transition-all"
                   >
-                    <Video className="w-3.5 h-3.5" />
-                    <span>{isInitializing ? 'Connecting...' : '🎥 Connect Webcam'}</span>
+                    <RefreshCw className={`w-3.5 h-3.5 ${isInitializing ? 'animate-spin' : ''}`} />
+                    <span>{isInitializing ? 'Connecting...' : errorMessage ? 'Retry Webcam' : 'Connect Webcam'}</span>
                   </button>
 
                   <button
                     type="button"
-                    onClick={startScreenShare}
-                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-lg transition-all"
+                    onClick={() => void startScreenShare().catch(() => {})}
+                    className="px-3.5 py-2 bg-cyan-600 hover:bg-cyan-500 text-black rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-lg transition-all"
                   >
                     <Monitor className="w-3.5 h-3.5" />
-                    <span>🖥️ Share Screen</span>
+                    <span>Share Screen</span>
                   </button>
 
                   <button
@@ -1605,7 +1709,7 @@ export const LiveStudioModal: React.FC = () => {
                     className="px-3.5 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-lg transition-all"
                   >
                     <Radio className="w-3.5 h-3.5" />
-                    <span>📺 Live TV (PGM)</span>
+                    <span>Live TV (PGM)</span>
                   </button>
 
                   <button
@@ -1614,26 +1718,19 @@ export const LiveStudioModal: React.FC = () => {
                     className="px-3.5 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-lg transition-all"
                   >
                     <Film className="w-3.5 h-3.5" />
-                    <span>🎬 VOD & Uploads</span>
+                    <span>VOD &amp; Uploads</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={startTestPattern}
-                    className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all"
+                  <a
+                    href={typeof window !== 'undefined' ? window.location.href : '/'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-700/70 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all"
+                    title="Open in a standalone browser tab if embedded iframe blocks Camera or Screen Capture"
                   >
-                    <Tv className="w-3.5 h-3.5" />
-                    <span>📺 Test Pattern</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={startVirtualAnchor}
-                    className="px-3.5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all"
-                  >
-                    <User className="w-3.5 h-3.5" />
-                    <span>👤 Virtual Anchor</span>
-                  </button>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Open in New Tab</span>
+                  </a>
                 </div>
               </div>
             )}
@@ -1801,14 +1898,14 @@ export const LiveStudioModal: React.FC = () => {
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="text-xs text-slate-400 font-semibold mr-1">Switch Ingest Channel:</span>
+              <div className="flex flex-wrap items-center gap-2 pt-1 max-h-28 overflow-y-auto pr-1">
+                <span className="text-xs text-slate-400 font-semibold mr-1 shrink-0">Switch Ingest Channel:</span>
                 {channels.map((ch) => (
                   <button
                     key={ch.channelId}
                     type="button"
                     onClick={() => handleSelectLiveTvSource(ch.channelId)}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
+                    className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all shrink-0 ${
                       liveTvChannelId === ch.channelId
                         ? 'bg-red-600 text-white shadow'
                         : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800'
@@ -1845,7 +1942,7 @@ export const LiveStudioModal: React.FC = () => {
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={startScreenShare}
+                  onClick={() => void startScreenShare().catch(() => {})}
                   className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
@@ -1866,110 +1963,179 @@ export const LiveStudioModal: React.FC = () => {
           )}
 
           {/* Studio Hardware Controls Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-950 p-3 rounded-xl border border-slate-800">
-            {/* Input Toggles */}
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleSelectCameraSource}
-                className={`p-2 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                  activeSourceType === 'camera' && cameraEnabled
-                    ? 'bg-blue-600 border-blue-400 text-white'
-                    : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
-                }`}
-              >
-                <Video className="w-4 h-4" />
-                <span>Webcam</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={toggleMicrophone}
-                className={`p-2 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                  micEnabled
-                    ? 'bg-slate-800 border-slate-700 text-white'
-                    : 'bg-red-950/80 border-red-800 text-red-300'
-                }`}
-              >
-                {micEnabled ? <Mic className="w-4 h-4 text-emerald-400" /> : <MicOff className="w-4 h-4" />}
-                <span>{micEnabled ? 'Mic On' : 'Mic Off'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSelectScreenSource}
-                className={`p-2 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                  screenShareActive
-                    ? 'bg-blue-600 border-blue-400 text-white'
-                    : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
-                }`}
-              >
-                <Monitor className="w-4 h-4 text-blue-400" />
-                <span>{screenShareActive ? 'Stop Screen' : 'Share Screen'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSelectLiveTvSource(targetChannelId)}
-                className={`p-2 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                  activeSourceType === 'live_tv'
-                    ? 'bg-red-600 border-red-400 text-white'
-                    : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
-                }`}
-              >
-                <Radio className="w-4 h-4 text-red-400" />
-                <span>Live TV</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSelectVodSource()}
-                className={`p-2 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                  activeSourceType === 'vod'
-                    ? 'bg-emerald-600 border-emerald-400 text-white'
-                    : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
-                }`}
-              >
-                <Film className="w-4 h-4 text-emerald-400" />
-                <span>VOD Vault</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowLowerThird(!showLowerThird)}
-                className={`p-2 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                  showLowerThird
-                    ? 'bg-slate-800 border-slate-700 text-white'
-                    : 'bg-slate-900 border-slate-800 text-slate-500'
-                }`}
-              >
-                <Layers className="w-4 h-4 text-amber-400" />
-                <span>Lower-Third</span>
-              </button>
-            </div>
-
-            {/* Broadcast Action Buttons */}
-            <div className="flex items-center gap-2">
-              {!isLiveStudioBroadcasting ? (
+          <div className="flex flex-col gap-3 bg-slate-950 p-3 rounded-xl border border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {/* Input Toggles */}
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={handleStartBroadcast}
-                  className="px-6 py-2.5 bg-red-600 hover:bg-red-500 text-white text-xs font-black uppercase tracking-wider rounded-lg shadow-lg shadow-red-600/40 flex items-center gap-2 transition-all transform active:scale-95"
+                  onClick={() => handleSelectCameraSource()}
+                  className={`p-2 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                    activeSourceType === 'camera' && cameraEnabled
+                      ? 'bg-blue-600 border-blue-400 text-white'
+                      : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
+                  }`}
                 >
-                  <Radio className="w-4 h-4" />
-                  <span>🔴 GO LIVE ON NETWORK</span>
+                  <Video className="w-4 h-4" />
+                  <span>Webcam</span>
                 </button>
-              ) : (
+
                 <button
                   type="button"
-                  onClick={handleStopBroadcast}
-                  className="px-6 py-2.5 bg-slate-800 hover:bg-slate-700 text-red-400 border border-red-800/80 text-xs font-black uppercase tracking-wider rounded-lg shadow-lg flex items-center gap-2 transition-all"
+                  onClick={toggleMicrophone}
+                  className={`p-2 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                    micEnabled
+                      ? 'bg-slate-800 border-slate-700 text-white'
+                      : 'bg-red-950/80 border-red-800 text-red-300'
+                  }`}
                 >
-                  <Circle className="w-3.5 h-3.5 fill-red-500 text-red-500" />
-                  <span>END BROADCAST</span>
+                  {micEnabled ? <Mic className="w-4 h-4 text-emerald-400" /> : <MicOff className="w-4 h-4" />}
+                  <span>{micEnabled ? 'Mic On' : 'Mic Off'}</span>
                 </button>
-              )}
+
+                <button
+                  type="button"
+                  onClick={handleSelectScreenSource}
+                  className={`p-2 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                    screenShareActive
+                      ? 'bg-cyan-600 border-cyan-400 text-black font-bold'
+                      : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <Monitor className="w-4 h-4" />
+                  <span>{screenShareActive ? 'Stop Screen' : 'Share Screen'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectLiveTvSource(targetChannelId)}
+                  className={`p-2 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                    activeSourceType === 'live_tv'
+                      ? 'bg-red-600 border-red-400 text-white'
+                      : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <Radio className="w-4 h-4 text-red-400" />
+                  <span>Live TV</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectVodSource()}
+                  className={`p-2 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                    activeSourceType === 'vod'
+                      ? 'bg-emerald-600 border-emerald-400 text-white'
+                      : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <Film className="w-4 h-4 text-emerald-400" />
+                  <span>VOD Vault</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowLowerThird(!showLowerThird)}
+                  className={`p-2 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                    showLowerThird
+                      ? 'bg-slate-800 border-slate-700 text-white'
+                      : 'bg-slate-900 border-slate-800 text-slate-500'
+                  }`}
+                >
+                  <Layers className="w-4 h-4 text-amber-400" />
+                  <span>Lower-Third</span>
+                </button>
+              </div>
+
+              {/* Broadcast Action Buttons */}
+              <div className="flex items-center gap-2">
+                {!isLiveStudioBroadcasting ? (
+                  <button
+                    type="button"
+                    onClick={handleStartBroadcast}
+                    className="px-6 py-2.5 bg-red-600 hover:bg-red-500 text-white text-xs font-black uppercase tracking-wider rounded-lg shadow-lg shadow-red-600/40 flex items-center gap-2 transition-all transform active:scale-95"
+                  >
+                    <Radio className="w-4 h-4" />
+                    <span>🔴 GO LIVE ON NETWORK</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleStopBroadcast}
+                    className="px-6 py-2.5 bg-slate-800 hover:bg-slate-700 text-red-400 border border-red-800/80 text-xs font-black uppercase tracking-wider rounded-lg shadow-lg flex items-center gap-2 transition-all"
+                  >
+                    <Circle className="w-3.5 h-3.5 fill-red-500 text-red-500" />
+                    <span>END BROADCAST</span>
+                  </button>
+                )}
+              </div>
             </div>
+
+            {/* Dedicated Webcam & Microphone Device Selector (Separated from Screen Share) */}
+            {activeSourceType === 'camera' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-800/80 text-xs">
+                <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5">
+                  <Video className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                  <span className="text-[11px] text-slate-400 shrink-0">Camera:</span>
+                  <select
+                    value={selectedCameraId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSelectedCameraId(nextId);
+                      void handleSelectCameraSource(nextId);
+                    }}
+                    className="w-full bg-transparent text-white text-xs font-medium focus:outline-none truncate"
+                  >
+                    {availableCameras.length === 0 ? (
+                      <option value="" className="bg-slate-900">Default System Camera</option>
+                    ) : (
+                      availableCameras.map((cam, idx) => (
+                        <option key={cam.deviceId || idx} value={cam.deviceId} className="bg-slate-900">
+                          {cam.label || `Webcam ${idx + 1}`}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5">
+                  <Mic className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="text-[11px] text-slate-400 shrink-0">Mic:</span>
+                  <select
+                    value={selectedMicId}
+                    onChange={async (e) => {
+                      const nextId = e.target.value;
+                      setSelectedMicId(nextId);
+                      const liveCam = cameraStreamRef.current;
+                      if (liveCam && liveCam.active && liveCam.getVideoTracks().some((t) => t.readyState === 'live')) {
+                        const micRes = await replaceStreamMicrophoneTrack(liveCam, nextId || undefined);
+                        setMicEnabled(micRes.hasAudio);
+                        if (micRes.hasAudio) {
+                          setupAudioMeter(liveCam);
+                          if (isBroadcastingRef.current) {
+                            updateLiveStudioStream(liveCam, 'camera');
+                          }
+                        } else if (micRes.errorMessage) {
+                          setErrorMessage(micRes.errorMessage);
+                        }
+                      } else {
+                        void initCamera(selectedCameraId || undefined, nextId);
+                      }
+                    }}
+                    className="w-full bg-transparent text-white text-xs font-medium focus:outline-none truncate"
+                  >
+                    {availableMics.length === 0 ? (
+                      <option value="" className="bg-slate-900">Default System Microphone</option>
+                    ) : (
+                      availableMics.map((mic, idx) => (
+                        <option key={mic.deviceId || idx} value={mic.deviceId} className="bg-slate-900">
+                          {mic.label || `Microphone ${idx + 1}`}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Sub-Tab Navigation Bar for Studio Controls */}
@@ -2127,9 +2293,11 @@ export const LiveStudioModal: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => {
-                          navigator.clipboard.writeText(youtubeStreamKey || 'apex-tv-live-9482-k8x1-yt99');
-                          setCopiedKey('studio_yt_key');
-                          setTimeout(() => setCopiedKey(null), 2000);
+                          if (youtubeStreamKey) {
+                            navigator.clipboard.writeText(youtubeStreamKey);
+                            setCopiedKey('studio_yt_key');
+                            setTimeout(() => setCopiedKey(null), 2000);
+                          }
                         }}
                         className="text-[11px] text-blue-400 hover:text-blue-300 font-semibold flex items-center gap-1"
                       >
@@ -2144,8 +2312,9 @@ export const LiveStudioModal: React.FC = () => {
                     <div className="flex items-center bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 font-mono text-xs">
                       <input
                         type={showStudioStreamKey ? 'text' : 'password'}
-                        value={youtubeStreamKey || 'apex-tv-live-9482-k8x1-yt99'}
+                        value={youtubeStreamKey}
                         onChange={(e) => setYoutubeStreamKey(e.target.value)}
+                        placeholder="Paste your YouTube Stream Key..."
                         className="w-full bg-transparent text-white focus:outline-none"
                       />
                       <button
@@ -2159,13 +2328,13 @@ export const LiveStudioModal: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-slate-400 font-semibold">Primary RTMP Ingest Server</label>
+                    <label className="text-slate-400 font-semibold">Primary RTMPS Ingest Server</label>
                     <div className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 font-mono text-xs">
-                      <span className="text-slate-300">rtmp://a.rtmp.youtube.com/live2</span>
+                      <span className="text-slate-300">rtmps://a.rtmps.youtube.com:443/live2</span>
                       <button
                         type="button"
                         onClick={() => {
-                          navigator.clipboard.writeText('rtmp://a.rtmp.youtube.com/live2');
+                          navigator.clipboard.writeText('rtmps://a.rtmps.youtube.com:443/live2');
                           setCopiedKey('rtmp_url');
                           setTimeout(() => setCopiedKey(null), 2000);
                         }}
@@ -2245,10 +2414,10 @@ export const LiveStudioModal: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex flex-col justify-end">
+                    <div className="flex flex-col justify-end gap-1.5">
                       <button
                         type="button"
-                        onClick={handlePushCurrentFeedToYouTube}
+                        onClick={() => handlePushCurrentFeedToYouTube()}
                         disabled={youtubePushStatus === 'pushing'}
                         className={`w-full py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow transition-all ${
                           youtubePushStatus === 'active'
@@ -2261,12 +2430,21 @@ export const LiveStudioModal: React.FC = () => {
                         <Radio className="w-3.5 h-3.5" />
                         <span>
                           {youtubePushStatus === 'active'
-                            ? '● Live Stream Active (Push Again)'
+                            ? '● Live Stream Active (Restart Push)'
                             : youtubePushStatus === 'pushing'
                             ? 'Connecting Encoder...'
                             : 'Push Current Feed to YouTube'}
                         </span>
                       </button>
+                      {youtubePushStatus === 'active' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleStopYouTubeRelay()}
+                          className="w-full py-1.5 px-3 rounded-lg text-[11px] font-bold bg-slate-900 hover:bg-red-950 text-red-400 border border-red-800/70 transition-colors"
+                        >
+                          Stop YouTube Relay
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -2303,11 +2481,12 @@ export const LiveStudioModal: React.FC = () => {
                   <div className="rounded-lg overflow-hidden border border-slate-800 aspect-video max-h-52 bg-black relative flex items-center justify-center">
                     {youtubePreviewMode === 'studio' ? (
                       <div className="w-full h-full relative flex items-center justify-center bg-slate-950">
-                        {previewVideoRef.current?.srcObject ? (
+                        {(activeMasterStreamRef.current || previewVideoRef.current?.srcObject) ? (
                           <video
                             ref={(el) => {
-                              if (el && previewVideoRef.current?.srcObject) {
-                                el.srcObject = previewVideoRef.current.srcObject;
+                              const liveSrc = activeMasterStreamRef.current || (previewVideoRef.current?.srcObject as MediaStream | null);
+                              if (el && liveSrc && el.srcObject !== liveSrc) {
+                                el.srcObject = liveSrc;
                                 el.play().catch(() => {});
                               }
                             }}
@@ -2328,9 +2507,15 @@ export const LiveStudioModal: React.FC = () => {
                       </div>
                     ) : (
                       <iframe
-                        src={`https://www.youtube-nocookie.com/embed/${youtubeBroadcastId || 'RyUoz0-hRLk'}?autoplay=0&mute=1`}
+                        src={buildYouTubeEmbedUrl(youtubeBroadcastId || 'RyUoz0-hRLk', {
+                          autoplay: false,
+                          mute: true,
+                          controls: true,
+                          playsinline: true,
+                        })}
+                        referrerPolicy="strict-origin-when-cross-origin"
                         className="w-full h-full border-0"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
                         allowFullScreen
                         title="YouTube Live Output Preview"
                       />
@@ -2534,9 +2719,28 @@ export const LiveStudioModal: React.FC = () => {
           )}
 
           {errorMessage && (
-            <div className="flex items-center gap-2 p-3 bg-red-950/80 border border-red-800 text-red-200 rounded-lg text-xs">
-              <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
-              <span>{errorMessage}</span>
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-red-950/80 border border-red-800 text-red-200 rounded-lg text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                <span>{errorMessage}</span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void initCamera()}
+                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded font-bold text-[11px]"
+                >
+                  Retry Webcam
+                </button>
+                <a
+                  href={typeof window !== 'undefined' ? window.location.href : '/'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1 bg-cyan-500 hover:bg-cyan-400 text-black rounded font-bold text-[11px]"
+                >
+                  Open in New Tab
+                </a>
+              </div>
             </div>
           )}
         </div>

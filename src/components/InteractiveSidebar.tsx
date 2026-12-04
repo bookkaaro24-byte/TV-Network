@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useBroadcast } from '../context/BroadcastContext';
 import { BroadcastProgram } from '../types/broadcast';
 import {
@@ -14,7 +14,19 @@ import {
   CheckCircle2,
   Clock,
   ChevronDown,
+  RefreshCw,
 } from 'lucide-react';
+
+interface RealSportsMatch {
+  id: string;
+  league: string;
+  sport: string;
+  statusState: 'in' | 'pre' | 'post';
+  statusText: string;
+  homeTeam: { name: string; shortName: string; abbr: string; logo?: string; score: string };
+  awayTeam: { name: string; shortName: string; abbr: string; logo?: string; score: string };
+  venue?: string;
+}
 
 interface SpeakerBio {
   id: string;
@@ -34,47 +46,6 @@ interface QAQuestion {
   status: 'answered' | 'queued' | 'on_air';
   timestamp: string;
 }
-
-interface LineupPlayer {
-  number: number;
-  name: string;
-  position: 'GK' | 'DEF' | 'MID' | 'FWD';
-  isCaptain?: boolean;
-}
-
-const DEFAULT_HOME_LINEUP: { formation: string; startingXI: LineupPlayer[] } = {
-  formation: '3-5-2 Attacking',
-  startingXI: [
-    { number: 1, name: 'Yann Sommer', position: 'GK' },
-    { number: 28, name: 'Benjamin Pavard', position: 'DEF' },
-    { number: 15, name: 'Francesco Acerbi', position: 'DEF' },
-    { number: 95, name: 'Alessandro Bastoni', position: 'DEF' },
-    { number: 2, name: 'Denzel Dumfries', position: 'MID' },
-    { number: 23, name: 'Nicolò Barella', position: 'MID' },
-    { number: 20, name: 'Hakan Çalhanoğlu', position: 'MID' },
-    { number: 22, name: 'Henrikh Mkhitaryan', position: 'MID' },
-    { number: 32, name: 'Federico Dimarco', position: 'MID' },
-    { number: 9, name: 'Marcus Thuram', position: 'FWD' },
-    { number: 10, name: 'Lautaro Martínez', position: 'FWD', isCaptain: true },
-  ],
-};
-
-const DEFAULT_AWAY_LINEUP: { formation: string; startingXI: LineupPlayer[] } = {
-  formation: '4-3-3 Dynamic',
-  startingXI: [
-    { number: 1, name: 'Thibaut Courtois', position: 'GK' },
-    { number: 2, name: 'Dani Carvajal', position: 'DEF', isCaptain: true },
-    { number: 3, name: 'Éder Militão', position: 'DEF' },
-    { number: 22, name: 'Antonio Rüdiger', position: 'DEF' },
-    { number: 23, name: 'Ferland Mendy', position: 'DEF' },
-    { number: 14, name: 'Aurélien Tchouaméni', position: 'MID' },
-    { number: 15, name: 'Federico Valverde', position: 'MID' },
-    { number: 5, name: 'Jude Bellingham', position: 'MID' },
-    { number: 11, name: 'Rodrygo Silva', position: 'FWD' },
-    { number: 9, name: 'Kylian Mbappé', position: 'FWD' },
-    { number: 7, name: 'Vinícius Júnior', position: 'FWD' },
-  ],
-};
 
 const PODCAST_SPEAKERS: SpeakerBio[] = [
   {
@@ -97,7 +68,7 @@ const PODCAST_SPEAKERS: SpeakerBio[] = [
     id: 'spk-3',
     name: 'Rachel Sterling',
     role: 'Managing Partner & Quant Analyst',
-    organization: 'Apex Capital Review',
+    organization: 'Biz Kaaro Capital Review',
     avatar: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=300&q=80',
     bio: 'Author of Enterprise Unit Economics at Scale; former VP of Finance at Snowflake.',
   },
@@ -141,8 +112,7 @@ export const InteractiveSidebar: React.FC<InteractiveSidebarProps> = ({ program:
     selectedVodProgram,
     chatMessages,
     sendChatMessage,
-    simulatedSportsScore,
-    triggerSportsGoal,
+    hlsDiagnostics,
   } = useBroadcast();
 
   const activeProgram = propProgram || (viewingMode === 'linear' ? playout.currentProgram : selectedVodProgram);
@@ -156,7 +126,33 @@ export const InteractiveSidebar: React.FC<InteractiveSidebarProps> = ({ program:
   const [qaList, setQaList] = useState<QAQuestion[]>(INITIAL_QA_QUESTIONS);
   const [downloadSuccess, setDownloadSuccess] = useState<boolean>(false);
 
-  const sportsData = activeProgram?.sportsData;
+  const [liveMatches, setLiveMatches] = useState<RealSportsMatch[]>([]);
+  const [scoreboardLoading, setScoreboardLoading] = useState<boolean>(false);
+  const [scoreboardUpdatedAt, setScoreboardUpdatedAt] = useState<string | null>(null);
+
+  const fetchRealScoreboard = useCallback(async (force = false) => {
+    setScoreboardLoading(true);
+    try {
+      const res = await fetch(`/api/sports/scoreboard${force ? '?refresh=1' : ''}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data?.matches)) {
+        setLiveMatches(data.matches);
+        setScoreboardUpdatedAt(data.updatedAt || new Date().toISOString());
+      }
+    } catch {
+    } finally {
+      setScoreboardLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (contentType !== 'sports') return;
+    fetchRealScoreboard(false);
+    const interval = setInterval(() => fetchRealScoreboard(false), 60_000);
+    return () => clearInterval(interval);
+  }, [contentType, fetchRealScoreboard]);
+
   const podcastNotes = activeProgram?.podcastNotes;
 
   const handleSendChat = (e: React.FormEvent) => {
@@ -205,7 +201,7 @@ export const InteractiveSidebar: React.FC<InteractiveSidebarProps> = ({ program:
     const takeawaysText = podcastNotes?.keyTakeaways?.map((t, i) => `${i + 1}. ${t}`).join('\n') || '1. Continuous streaming playout telemetry enabled.';
     const timestampsText = podcastNotes?.timestamps?.map((ts) => `[${ts.timestamp}] ${ts.topic}: ${ts.summary}`).join('\n') || '';
 
-    const markdownDoc = `# APEX BROADCAST NETWORK: EXECUTIVE KEY TAKEAWAYS
+    const markdownDoc = `# BOOK KAARO TV NETWORK: EXECUTIVE KEY TAKEAWAYS
 Broadcast Title: ${activeProgram?.title || 'Studio Session'}
 Category: ${activeProgram?.category || 'Executive Analysis'}
 Systemic Date: ${new Date().toISOString()}
@@ -223,7 +219,7 @@ ${takeawaysText}
 ${timestampsText}
 
 ==================================================
-Generated via Apex Broadcast Interactive Playout Client
+Generated via Book Kaaro TV Network Interactive Playout Client
 `;
 
     const blob = new Blob([markdownDoc], { type: 'text/markdown;charset=utf-8' });
@@ -242,7 +238,7 @@ Generated via Apex Broadcast Interactive Playout Client
 
   return (
     <aside
-      className="w-full bg-slate-900/90 border border-slate-800 rounded-xl flex flex-col h-[650px] overflow-hidden shadow-2xl transition-all"
+      className="w-full bg-slate-900/90 border border-slate-800 rounded-xl flex flex-col h-[460px] sm:h-[560px] lg:h-[620px] overflow-hidden shadow-2xl transition-all"
       aria-label="Contextual Interactive Broadcast Panel"
     >
       {/* Header Bar with Sub-Tab Navigation */}
@@ -269,7 +265,7 @@ Generated via Apex Broadcast Interactive Playout Client
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              Stats
+              Scores
             </button>
             <button
               onClick={() => setSportsTab('lineups')}
@@ -279,7 +275,7 @@ Generated via Apex Broadcast Interactive Playout Client
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              Lineups
+              Stream
             </button>
             <button
               onClick={() => setSportsTab('chat')}
@@ -339,164 +335,131 @@ Generated via Apex Broadcast Interactive Playout Client
         {/* ======================================================= */}
         {contentType === 'sports' && (
           <>
-            {/* Stats Tab */}
+            {/* Real Live Scoreboard Tab */}
             {sportsTab === 'stats' && (
-              <div className="space-y-4">
-                <div className="bg-slate-950/80 rounded-xl p-3.5 border border-slate-800">
-                  <div className="flex items-center justify-between text-xs text-slate-400 pb-2 mb-2 border-b border-slate-800">
-                    <span className="font-semibold text-slate-300">
-                      {sportsData?.league || 'UEFA Champions League'}
-                    </span>
-                    <span className="font-mono text-red-400 font-bold flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-                      {simulatedSportsScore.minute} LIVE
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-3 items-center text-center py-1">
-                    <div>
-                      <div className="text-2xl mb-1">{sportsData?.teams.home.logo || '⚽'}</div>
-                      <div className="text-xs font-bold text-white truncate">{sportsData?.teams.home.name || 'Inter'}</div>
-                    </div>
-                    <div>
-                      <div className="text-2xl font-extrabold text-white font-mono tracking-wider tabular-nums">
-                        {simulatedSportsScore.home} - {simulatedSportsScore.away}
-                      </div>
-                      <div className="text-[10px] text-amber-400 uppercase font-semibold mt-0.5">2nd Half</div>
-                    </div>
-                    <div>
-                      <div className="text-2xl mb-1">{sportsData?.teams.away.logo || '👑'}</div>
-                      <div className="text-xs font-bold text-white truncate">{sportsData?.teams.away.name || 'Real Madrid'}</div>
-                    </div>
-                  </div>
-
-                  <div className="mt-3 pt-2 border-t border-slate-800 flex items-center gap-2">
-                    <button
-                      onClick={() => triggerSportsGoal('home')}
-                      className="flex-1 py-1 text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 rounded font-medium transition-colors"
-                    >
-                      + {sportsData?.teams.home.code || 'INT'} Goal
-                    </button>
-                    <button
-                      onClick={() => triggerSportsGoal('away')}
-                      className="flex-1 py-1 text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 rounded font-medium transition-colors"
-                    >
-                      + {sportsData?.teams.away.code || 'RMA'} Goal
-                    </button>
-                  </div>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-xs text-slate-400 pb-1 border-b border-slate-800">
+                  <span className="font-semibold text-slate-300">Live Global Scoreboard</span>
+                  <button
+                    type="button"
+                    onClick={() => fetchRealScoreboard(true)}
+                    disabled={scoreboardLoading}
+                    className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${scoreboardLoading ? 'animate-spin' : ''}`} />
+                    <span>Refresh</span>
+                  </button>
                 </div>
 
-                {/* Performance Telemetry */}
-                <div className="space-y-3">
-                  <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                    Performance Telemetry
-                  </h4>
-
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-xs font-mono">
-                      <span>{sportsData?.stats?.possession?.[0] || 46}%</span>
-                      <span className="text-slate-400 font-sans">Ball Possession</span>
-                      <span>{sportsData?.stats?.possession?.[1] || 54}%</span>
+                {liveMatches.length === 0 ? (
+                  <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 text-center space-y-1.5">
+                    <Trophy className="w-5 h-5 text-slate-500 mx-auto" />
+                    <div className="text-xs font-semibold text-white">
+                      {scoreboardLoading ? 'Fetching live match feed...' : 'No active scoreboard feed right now'}
                     </div>
-                    <div className="w-full h-1.5 bg-slate-800 rounded-full flex overflow-hidden">
-                      <div className="bg-blue-500 h-full" style={{ width: `${sportsData?.stats?.possession?.[0] || 46}%` }} />
-                      <div className="bg-amber-500 h-full" style={{ width: `${sportsData?.stats?.possession?.[1] || 54}%` }} />
-                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Live Football &amp; NBA scores update automatically from official ESPN feeds when fixtures are active.
+                    </p>
                   </div>
-
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-xs font-mono">
-                      <span>{sportsData?.stats?.shotsOnTarget?.[0] || 6}</span>
-                      <span className="text-slate-400 font-sans">Shots on Target</span>
-                      <span>{sportsData?.stats?.shotsOnTarget?.[1] || 5}</span>
-                    </div>
-                    <div className="w-full h-1.5 bg-slate-800 rounded-full flex overflow-hidden">
-                      <div className="bg-blue-500 h-full w-[55%]" />
-                      <div className="bg-amber-500 h-full w-[45%]" />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-xs font-mono">
-                      <span>{sportsData?.stats?.passAccuracy?.[0] || 88}%</span>
-                      <span className="text-slate-400 font-sans">Pass Accuracy</span>
-                      <span>{sportsData?.stats?.passAccuracy?.[1] || 91}%</span>
-                    </div>
-                    <div className="w-full h-1.5 bg-slate-800 rounded-full flex overflow-hidden">
-                      <div className="bg-blue-500 h-full w-[49%]" />
-                      <div className="bg-amber-500 h-full w-[51%]" />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Match Incidents */}
-                <div className="space-y-2">
-                  <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                    Key Match Incidents
-                  </h4>
-                  <div className="space-y-1.5">
-                    {sportsData?.events?.map((ev) => (
-                      <div
-                        key={ev.id}
-                        className="flex items-start gap-2.5 text-xs p-2 rounded-lg bg-slate-950/60 border border-slate-800/80"
-                      >
-                        <span className="font-mono text-amber-400 font-bold shrink-0">{ev.minute}</span>
-                        <span className="text-slate-200">{ev.description}</span>
+                ) : (
+                  <div className="space-y-2.5">
+                    {liveMatches.slice(0, 10).map((m) => (
+                      <div key={m.id} className="bg-slate-950/80 rounded-xl p-3 border border-slate-800 space-y-2">
+                        <div className="flex items-center justify-between text-[10px] font-mono">
+                          <span className="text-slate-400 uppercase tracking-wide">{m.league}</span>
+                          <span
+                            className={`font-bold ${
+                              m.statusState === 'in'
+                                ? 'text-red-400'
+                                : m.statusState === 'post'
+                                ? 'text-slate-400'
+                                : 'text-cyan-400'
+                            }`}
+                          >
+                            {m.statusState === 'in' ? 'LIVE · ' : ''}
+                            {m.statusText}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 items-center text-center gap-2">
+                          <div className="flex flex-col items-center gap-1 min-w-0">
+                            {m.homeTeam.logo && (
+                              <img
+                                src={m.homeTeam.logo}
+                                alt={m.homeTeam.abbr}
+                                referrerPolicy="no-referrer"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = 'none';
+                                }}
+                                className="w-6 h-6 object-contain"
+                              />
+                            )}
+                            <span className="text-xs font-bold text-white truncate w-full">{m.homeTeam.shortName}</span>
+                          </div>
+                          <div className="text-lg font-extrabold text-white font-mono tabular-nums">
+                            {m.statusState === 'pre' ? 'vs' : `${m.homeTeam.score} - ${m.awayTeam.score}`}
+                          </div>
+                          <div className="flex flex-col items-center gap-1 min-w-0">
+                            {m.awayTeam.logo && (
+                              <img
+                                src={m.awayTeam.logo}
+                                alt={m.awayTeam.abbr}
+                                referrerPolicy="no-referrer"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = 'none';
+                                }}
+                                className="w-6 h-6 object-contain"
+                              />
+                            )}
+                            <span className="text-xs font-bold text-white truncate w-full">{m.awayTeam.shortName}</span>
+                          </div>
+                        </div>
                       </div>
                     ))}
+                    {scoreboardUpdatedAt && (
+                      <div className="text-[10px] font-mono text-slate-500 text-right">
+                        ESPN Live Feed · {new Date(scoreboardUpdatedAt).toLocaleTimeString()}
+                      </div>
+                    )}
                   </div>
-                </div>
+                )}
               </div>
             )}
 
-            {/* Lineups Tab */}
+            {/* Real Stream Telemetry Tab */}
             {sportsTab === 'lineups' && (
-              <div className="space-y-4">
-                <div className="bg-slate-950/70 rounded-xl p-3.5 border border-slate-800 space-y-2.5">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-                    <div className="flex items-center gap-2">
-                      <span>{sportsData?.teams.home.logo || '⚽'}</span>
-                      <span className="text-xs font-bold text-white">{sportsData?.teams.home.name || 'Inter Milan'}</span>
-                    </div>
-                    <span className="text-[11px] font-mono text-blue-400 font-semibold">{DEFAULT_HOME_LINEUP.formation}</span>
+              <div className="space-y-3">
+                <div className="bg-slate-950/70 rounded-xl p-3.5 border border-slate-800 space-y-2 text-xs">
+                  <div className="font-bold text-white border-b border-slate-800 pb-2">
+                    {activeProgram?.title || 'Sports Kaaro Live Feed'}
                   </div>
-
-                  <div className="grid grid-cols-1 divide-y divide-slate-800/60 text-xs">
-                    {DEFAULT_HOME_LINEUP.startingXI.map((p) => (
-                      <div key={p.number} className="py-1.5 flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-slate-400 w-5">{p.number}</span>
-                          <span className="text-slate-200 font-medium">{p.name}</span>
-                          {p.isCaptain && <span className="text-[10px] bg-amber-950 text-amber-400 px-1 rounded font-bold font-mono">C</span>}
-                        </div>
-                        <span className="text-[10px] font-mono text-slate-400">{p.position}</span>
-                      </div>
-                    ))}
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Category</span>
+                    <span className="text-white font-medium">{activeProgram?.category || 'Sports'}</span>
                   </div>
-                </div>
-
-                <div className="bg-slate-950/70 rounded-xl p-3.5 border border-slate-800 space-y-2.5">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-                    <div className="flex items-center gap-2">
-                      <span>{sportsData?.teams.away.logo || '👑'}</span>
-                      <span className="text-xs font-bold text-white">{sportsData?.teams.away.name || 'Real Madrid'}</span>
-                    </div>
-                    <span className="text-[11px] font-mono text-amber-400 font-semibold">{DEFAULT_AWAY_LINEUP.formation}</span>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Active Bitrate</span>
+                    <span className="font-mono text-cyan-400">
+                      {hlsDiagnostics?.currentBitrateKbps ? `${hlsDiagnostics.currentBitrateKbps} kbps` : 'Adaptive'}
+                    </span>
                   </div>
-
-                  <div className="grid grid-cols-1 divide-y divide-slate-800/60 text-xs">
-                    {DEFAULT_AWAY_LINEUP.startingXI.map((p) => (
-                      <div key={p.number} className="py-1.5 flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-slate-400 w-5">{p.number}</span>
-                          <span className="text-slate-200 font-medium">{p.name}</span>
-                          {p.isCaptain && <span className="text-[10px] bg-amber-950 text-amber-400 px-1 rounded font-bold font-mono">C</span>}
-                        </div>
-                        <span className="text-[10px] font-mono text-slate-400">{p.position}</span>
-                      </div>
-                    ))}
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Est. Bandwidth</span>
+                    <span className="font-mono text-emerald-400">
+                      {hlsDiagnostics?.lastFragmentBandwidthMbps ? `${hlsDiagnostics.lastFragmentBandwidthMbps.toFixed(1)} Mbps` : 'Auto'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Quality Ladder</span>
+                    <span className="font-mono text-white">
+                      {hlsDiagnostics?.availableLevels?.length
+                        ? `${hlsDiagnostics.availableLevels.length} tiers`
+                        : 'Direct Stream'}
+                    </span>
                   </div>
                 </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  {activeProgram?.description || 'Watch live international sports feeds with selectable adaptive video quality.'}
+                </p>
               </div>
             )}
 

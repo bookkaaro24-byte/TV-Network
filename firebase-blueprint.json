@@ -59,14 +59,13 @@
         "thumbnail": { "type": "string", "maxLength": 500 },
         "durationMinutes": { "type": "number" },
         "uploaderUid": { "type": "string", "maxLength": 128 },
-        "uploaderEmail": { "type": "string", "maxLength": 200 },
         "createdAt": { "type": "string" }
       },
       "required": ["id", "title", "streamUrl", "uploaderUid", "contentType"]
     },
     "BroadcastChannel": {
       "title": "BroadcastChannel",
-      "description": "Digital TV channel configuration, stream line, and active assignment",
+      "description": "Digital TV channel configuration, stream line, branding logo, and active assignment",
       "type": "object",
       "properties": {
         "channelId": { "type": "string", "maxLength": 64 },
@@ -74,11 +73,30 @@
         "channelName": { "type": "string", "maxLength": 120 },
         "callSign": { "type": "string", "maxLength": 32 },
         "resolution": { "type": "string", "maxLength": 32 },
+        "category": { "type": "string", "maxLength": 100 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
         "assignedVideo": { "type": "object" },
         "isCustom": { "type": "boolean" },
         "updatedAt": { "type": "string" }
       },
       "required": ["channelId", "channelNumber", "channelName"]
+    },
+    "NetworkBranding": {
+      "title": "NetworkBranding",
+      "description": "Overall TV network name, tagline, and saved network logo assets",
+      "type": "object",
+      "properties": {
+        "brandId": { "type": "string", "maxLength": 64 },
+        "networkName": { "type": "string", "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "networkLogoUrl": { "type": "string", "maxLength": 500 },
+        "networkIconUrl": { "type": "string", "maxLength": 500 },
+        "showcaseBannerUrl": { "type": "string", "maxLength": 500 },
+        "channelLogoBug": { "type": "object" },
+        "operatorConfig": { "type": "object" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["brandId", "networkName", "networkLogoUrl"]
     },
     "ChannelTimeline": {
       "title": "ChannelTimeline",
@@ -94,6 +112,135 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["channelId", "epochStartTime", "durationSeconds", "streamUrl"]
+    },
+    "AdCampaign": {
+      "title": "AdCampaign",
+      "description": "Scheduled Ad Engine campaign with explicit start/end time window, targeting, and cadence",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160, "minLength": 1 },
+        "adCreativeId": { "type": "string", "maxLength": 128 },
+        "adTitle": { "type": "string", "maxLength": 240 },
+        "advertiser": { "type": "string", "maxLength": 160 },
+        "adCreativeUrl": { "type": "string", "maxLength": 1000 },
+        "thumbnailUrl": { "type": "string", "maxLength": 500 },
+        "callToActionUrl": { "type": "string", "maxLength": 500 },
+        "callToActionText": { "type": "string", "maxLength": 80 },
+        "startTime": { "type": "number" },
+        "endTime": { "type": "number" },
+        "targetChannelIds": { "type": "array" },
+        "displayMode": { "type": "string", "enum": ["full_ad_break", "l_bar", "corner_promo", "lower_third", "top_banner", "center_card", "custom_image", "breaking_slate"] },
+        "durationSeconds": { "type": "number" },
+        "repeatIntervalMinutes": { "type": "number" },
+        "priority": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "lastTriggeredAt": { "type": "number" },
+        "impressionsServed": { "type": "number" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": [
+        "id",
+        "name",
+        "adCreativeId",
+        "adTitle",
+        "advertiser",
+        "adCreativeUrl",
+        "startTime",
+        "endTime",
+        "targetChannelIds",
+        "displayMode",
+        "durationSeconds",
+        "repeatIntervalMinutes",
+        "priority",
+        "enabled",
+        "impressionsServed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OperatorBouquet": {
+      "title": "OperatorBouquet",
+      "description": "Subscription bouquet tier with pricing, device caps, and channel/category entitlements",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "monthlyPriceInr": { "type": "number" },
+        "monthlyPriceUsd": { "type": "number" },
+        "maxDevices": { "type": "number" },
+        "maxResolution": { "type": "string", "enum": ["480p", "720p", "1080p", "4K"] },
+        "includedCategories": { "type": "array" },
+        "includedChannelIds": { "type": "array" },
+        "isDefaultFree": { "type": "boolean" },
+        "isAllAccess": { "type": "boolean" },
+        "accentColor": { "type": "string", "enum": ["slate", "cyan", "emerald", "amber"] }
+      },
+      "required": ["id", "name", "monthlyPriceInr", "monthlyPriceUsd", "maxDevices", "maxResolution"]
+    },
+    "OperatorSubscriber": {
+      "title": "OperatorSubscriber",
+      "description": "Cable/OTT subscriber CAS entitlement record with prepaid expiry and device limit",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "subscriberCode": { "type": "string", "maxLength": 64 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 200 },
+        "smartcardId": { "type": "string", "maxLength": 64 },
+        "bouquetIds": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "suspended", "expired"] },
+        "expiresAt": { "type": "number" },
+        "maxDevices": { "type": "number" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "subscriberCode", "displayName", "smartcardId", "bouquetIds", "status", "expiresAt", "maxDevices"]
+    },
+    "TranscodingNode": {
+      "title": "TranscodingNode",
+      "description": "Distributed transcoding worker node descriptor for sharding up to 100 channels",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "region": { "type": "string", "maxLength": 64 },
+        "hostUrl": { "type": "string", "maxLength": 500 },
+        "engine": { "type": "string", "enum": ["ffmpeg_nvenc", "ffmpeg_qsv", "mediamtx", "nimble_edge"] },
+        "capacityChannels": { "type": "number" },
+        "assignedChannelIds": { "type": "array" },
+        "status": { "type": "string", "enum": ["online", "degraded", "draining", "offline"] },
+        "backupNodeId": { "type": "string", "maxLength": 128 },
+        "lastHeartbeatAt": { "type": "number" }
+      },
+      "required": ["id", "name", "hostUrl", "engine", "capacityChannels", "status"]
+    },
+    "BroadcasterLicense": {
+      "title": "BroadcasterLicense",
+      "description": "Commercial broadcaster feed ingest (IRD/SRT/HLS) and DRM/CAS contract record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "channelId": { "type": "string", "maxLength": 64 },
+        "channelName": { "type": "string", "maxLength": 120 },
+        "broadcasterName": { "type": "string", "maxLength": 160 },
+        "contractId": { "type": "string", "maxLength": 120 },
+        "ingestProtocol": { "type": "string", "enum": ["SRT", "IRD_UDP", "RTMP", "HLS"] },
+        "ingestEndpoint": { "type": "string", "maxLength": 1000 },
+        "drmScheme": { "type": "string", "enum": ["none", "cas_token", "widevine_fairplay", "dvb_simulcrypt"] },
+        "cencKeyId": { "type": "string", "maxLength": 128 },
+        "allowedRegions": { "type": "array" },
+        "blackoutActive": { "type": "boolean" },
+        "expiresAt": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "expiring_soon", "expired", "blackout"] },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "channelId", "broadcasterName", "contractId", "ingestProtocol", "ingestEndpoint", "drmScheme", "expiresAt", "status"]
     }
   },
   "firestore": {
@@ -117,9 +264,33 @@
       "schema": "BroadcastChannel",
       "description": "Network digital television channel and live assignment state"
     },
+    "/network_branding/{brandId}": {
+      "schema": "NetworkBranding",
+      "description": "Saved overall Book Kaaro TV Network logo, name, and branding settings"
+    },
     "/channel_timelines/{channelId}": {
       "schema": "ChannelTimeline",
       "description": "Continuous 24/7 channel playout synchronization anchors"
+    },
+    "/ad_campaigns/{campaignId}": {
+      "schema": "AdCampaign",
+      "description": "Scheduled Ad Engine campaigns triggered automatically during linear playout"
+    },
+    "/operator_bouquets/{bouquetId}": {
+      "schema": "OperatorBouquet",
+      "description": "Cable operator subscription bouquets and pricing tiers"
+    },
+    "/operator_subscribers/{subscriberId}": {
+      "schema": "OperatorSubscriber",
+      "description": "Subscriber CAS entitlements, prepaid expiry, and device limits (Admin & owner isolated)"
+    },
+    "/transcoding_nodes/{nodeId}": {
+      "schema": "TranscodingNode",
+      "description": "Distributed transcoding cluster nodes for 100-channel sharding (Admin only)"
+    },
+    "/broadcaster_licenses/{licenseId}": {
+      "schema": "BroadcasterLicense",
+      "description": "Commercial broadcaster IRD/SRT feed contracts and DRM/CAS settings (Admin only)"
     }
   }
 }

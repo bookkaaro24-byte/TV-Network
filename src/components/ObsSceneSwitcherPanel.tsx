@@ -22,23 +22,18 @@
  * 8. Bottom Status Bar: Live stream timer, REC timer, CPU 24.1%, 60.00 FPS, 6000 kbps, 0 Dropped
  */
 
-import React, { useState, useEffect, useRef } from 'react';
-import { useBroadcast } from '../context/BroadcastContext';
+import React, { useState, useEffect } from 'react';
 import {
-  Layers,
-  Zap,
-  Sliders,
-  Eye,
-  EyeOff,
+  useBroadcast,
+  UnifiedSwitcherScene,
+  UnifiedSwitcherSource,
+} from '../context/BroadcastContext';
+import {
   Volume2,
   VolumeX,
-  Play,
   Monitor,
-  Camera,
   Film,
   Sparkles,
-  Maximize2,
-  Tv,
   Radio,
   SlidersHorizontal,
   Lock,
@@ -47,42 +42,19 @@ import {
   Trash2,
   ChevronUp,
   ChevronDown,
-  Settings,
   Headphones,
-  Check,
-  X,
-  RefreshCw,
-  ExternalLink,
-  Flame,
   Send,
-  HelpCircle,
-  Video,
   FileVideo,
-  Globe,
   Scissors,
-  CheckCircle2,
+  Zap,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
-import { extractYouTubeVideoId } from '../utils/youtube';
 import { SourceAssignmentModal } from './SourceAssignmentModal';
+import { UniversalStreamVideo } from './UniversalStreamVideo';
 
-export interface ObsSource {
-  id: string;
-  name: string;
-  type: 'srt_ingest' | 'camera' | 'display' | 'vod_clip' | 'graphic_overlay' | 'audio_input' | 'browser';
-  enabled: boolean;
-  locked?: boolean;
-  streamUrl?: string;
-  volume?: number;
-  zIndex: number;
-  cropOrPip?: 'fullscreen' | 'pip_bottom_right' | 'pip_top_right' | 'split_left' | 'split_right';
-}
-
-export interface ObsScene {
-  id: string;
-  name: string;
-  sources: ObsSource[];
-  transitionDurationMs: number;
-}
+export type ObsSource = UnifiedSwitcherSource;
+export type ObsScene = UnifiedSwitcherScene;
 
 export interface AudioChannelStrip {
   id: string;
@@ -95,8 +67,6 @@ export interface AudioChannelStrip {
   peakRight: number; // 0 to 1
 }
 
-const OBS_SCENES_STORAGE_KEY = 'apextv_obs_scenes_v4';
-
 interface SceneCompositeMonitorProps {
   scene: ObsScene;
   isProgram: boolean;
@@ -104,7 +74,6 @@ interface SceneCompositeMonitorProps {
   isScreenSharing?: boolean;
 }
 
-// Memoized Monitor to prevent micro-flickering and unnecessary iframe/video reloads
 const SceneCompositeMonitor: React.FC<SceneCompositeMonitorProps> = React.memo(
   ({ scene, isProgram, screenShareStream, isScreenSharing }) => {
     const hasSplitScreen = scene.sources.some(
@@ -130,8 +99,10 @@ const SceneCompositeMonitor: React.FC<SceneCompositeMonitorProps> = React.memo(
       (s) => s.type === 'graphic_overlay' && s.enabled
     );
 
-    const mainYtId = extractYouTubeVideoId(mainVideoSource?.streamUrl);
-    const pipYtId = extractYouTubeVideoId(pipSource?.streamUrl);
+    const activeDisplayStream =
+      mainVideoSource?.type === 'display' && isScreenSharing && screenShareStream
+        ? screenShareStream
+        : null;
 
     return (
       <div className="relative w-full h-full bg-black overflow-hidden flex items-center justify-center select-none">
@@ -143,77 +114,43 @@ const SceneCompositeMonitor: React.FC<SceneCompositeMonitorProps> = React.memo(
                 (s) =>
                   s.cropOrPip === 'split_left' || s.cropOrPip === 'split_right'
               )
-              .map((splitSrc) => {
-                const sYt = extractYouTubeVideoId(splitSrc.streamUrl);
-                return (
-                  <div
-                    key={splitSrc.id}
-                    className="relative w-full h-full bg-black overflow-hidden"
-                  >
-                    {sYt ? (
-                      <iframe
-                        key={`split-yt-${splitSrc.id}-${sYt}`}
-                        src={`https://www.youtube.com/embed/${sYt}?autoplay=1&mute=1&controls=0&playsinline=1&enablejsapi=1`}
-                        className="w-full h-full border-0 pointer-events-none"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media"
-                        title={splitSrc.name}
-                      />
-                    ) : (
-                      <video
-                        key={`split-vid-${splitSrc.id}-${splitSrc.streamUrl}`}
-                        src={splitSrc.streamUrl || 'https://www.youtube.com/watch?v=dp8PhLsUcFE'}
-                        autoPlay
-                        loop
-                        muted
-                        playsInline
-                        className="w-full h-full object-cover"
-                      />
-                    )}
-                    <div className="absolute top-2 left-2 bg-black/80 text-[10px] font-bold px-2 py-0.5 rounded text-white font-mono">
-                      {splitSrc.name}
-                    </div>
+              .map((splitSrc) => (
+                <div
+                  key={splitSrc.id}
+                  className="relative w-full h-full bg-black overflow-hidden"
+                >
+                  <UniversalStreamVideo
+                    streamUrl={splitSrc.streamUrl || '/master_broadcast_feed.mp4'}
+                    muted={true}
+                    autoPlay={true}
+                    loop={true}
+                    objectFit="cover"
+                    title={splitSrc.name}
+                    className="w-full h-full"
+                  />
+                  <div className="absolute top-2 left-2 bg-black/80 text-[10px] font-bold px-2 py-0.5 rounded text-white font-mono">
+                    {splitSrc.name}
                   </div>
-                );
-              })}
+                </div>
+              ))}
           </div>
         ) : (
           /* Single Main Source Background */
           <div className="w-full h-full flex items-center justify-center">
-            {mainVideoSource?.type === 'display' && isScreenSharing && screenShareStream ? (
-              <video
-                key="main-screenshare-video"
-                ref={(el) => {
-                  if (el && screenShareStream && el.srcObject !== screenShareStream) {
-                    el.srcObject = screenShareStream;
-                    el.play().catch(() => {});
-                  }
-                }}
-                autoPlay
-                muted
-                playsInline
-                className="w-full h-full object-contain bg-black"
-              />
-            ) : mainYtId ? (
-              <iframe
-                key={`main-yt-${mainVideoSource?.id}-${mainYtId}`}
-                src={`https://www.youtube.com/embed/${mainYtId}?autoplay=1&mute=1&controls=0&playsinline=1&enablejsapi=1`}
-                className="w-full h-full border-0 pointer-events-none"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media"
+            {activeDisplayStream || mainVideoSource?.streamUrl ? (
+              <UniversalStreamVideo
+                streamUrl={mainVideoSource?.streamUrl || '/master_broadcast_feed.mp4'}
+                mediaStream={activeDisplayStream}
+                muted={true}
+                autoPlay={true}
+                loop={true}
+                objectFit={activeDisplayStream ? 'contain' : 'cover'}
                 title={mainVideoSource?.name || 'Main Source'}
-              />
-            ) : mainVideoSource?.streamUrl ? (
-              <video
-                key={`main-vid-${mainVideoSource?.id}-${mainVideoSource.streamUrl}`}
-                src={mainVideoSource.streamUrl}
-                autoPlay
-                loop
-                muted
-                playsInline
-                className="w-full h-full object-cover"
+                className="w-full h-full"
               />
             ) : (
               <div className="text-center p-4">
-                <Film className="w-8 h-8 text-slate-700 mx-auto mb-2 animate-pulse" />
+                <Film className="w-8 h-8 text-slate-700 mx-auto mb-2" />
                 <span className="text-xs font-mono text-slate-500">
                   No Video Ingest Assigned
                 </span>
@@ -235,29 +172,16 @@ const SceneCompositeMonitor: React.FC<SceneCompositeMonitorProps> = React.memo(
                 : 'border-emerald-400 ring-2 ring-emerald-400/40'
             }`}
           >
-            {pipYtId ? (
-              <iframe
-                key={`pip-yt-${pipSource.id}-${pipYtId}`}
-                src={`https://www.youtube.com/embed/${pipYtId}?autoplay=1&mute=1&controls=0&playsinline=1&enablejsapi=1`}
-                className="w-full h-full border-0 pointer-events-none"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media"
-                title={pipSource.name}
-              />
-            ) : (
-              <video
-                key={`pip-vid-${pipSource.id}-${pipSource.streamUrl}`}
-                src={
-                  pipSource.streamUrl ||
-                  'https://www.youtube.com/watch?v=dp8PhLsUcFE'
-                }
-                autoPlay
-                loop
-                muted
-                playsInline
-                className="w-full h-full object-cover"
-              />
-            )}
-            <div className="absolute bottom-1 left-1 bg-black/80 text-[8px] font-bold px-1.5 py-0.2 rounded text-white font-mono truncate max-w-[120px]">
+            <UniversalStreamVideo
+              streamUrl={pipSource.streamUrl || '/master_broadcast_feed.mp4'}
+              muted={true}
+              autoPlay={true}
+              loop={true}
+              objectFit="cover"
+              title={pipSource.name}
+              className="w-full h-full"
+            />
+            <div className="absolute bottom-1 left-1 bg-black/80 text-[8px] font-bold px-1.5 py-0.5 rounded text-white font-mono truncate max-w-[120px]">
               {pipSource.name}
             </div>
           </div>
@@ -266,30 +190,31 @@ const SceneCompositeMonitor: React.FC<SceneCompositeMonitorProps> = React.memo(
         {/* Lower-Third Graphic Bug Overlay */}
         {graphicOverlay && (
           <div className="absolute bottom-3 left-3 right-3 z-10 pointer-events-none">
-            <div className="bg-gradient-to-r from-red-950/90 via-slate-950/90 to-transparent border-l-4 border-red-500 px-3 py-1.5 rounded-r max-w-sm shadow-xl backdrop-blur-sm">
-              <div className="flex items-center gap-1.5">
-                <span className="bg-red-600 text-white font-black text-[9px] px-1.5 py-0.2 rounded uppercase">
+            <div className="bg-slate-950/90 border border-red-500/60 px-3 py-1.5 rounded-lg max-w-sm shadow-xl backdrop-blur-sm">
+              <div className="flex items-center gap-1.5 text-[10px] font-mono">
+                <span className="text-red-400 font-bold">
                   {isProgram ? 'LIVE ON AIR' : 'STAGED NEXT'}
                 </span>
-                <span className="text-[11px] font-bold text-white truncate">
+                <span className="text-slate-500" aria-hidden="true">·</span>
+                <span className="text-[11px] font-bold text-white truncate font-sans">
                   {scene.name}
                 </span>
               </div>
               <p className="text-[9px] text-slate-300 font-mono mt-0.5">
-                BookKaaro TV Playout · 1080p60 Ingest
+                Book Kaaro TV Playout · 1080p60 Ingest
               </p>
             </div>
           </div>
         )}
 
-        {/* BookKaaro STUDIO Watermark Logo */}
+        {/* Book Kaaro STUDIO Watermark Logo */}
         <div className="absolute top-3 right-3 z-30 pointer-events-none select-none">
           <div className="bg-white/90 rounded-md px-2 py-1 shadow-lg flex items-center gap-1.5 border border-slate-300">
             <div className="w-4 h-4 rounded bg-emerald-600 flex items-center justify-center">
               <Sparkles className="w-2.5 h-2.5 text-white" />
             </div>
             <div className="text-slate-950 font-black text-[10px] leading-tight tracking-tight">
-              BookKaaro <span className="text-emerald-700 font-bold text-[8px] uppercase">STUDIO</span>
+              BOOKKAARO <span className="text-emerald-700 font-bold text-[8px] uppercase">STUDIO</span>
             </div>
           </div>
         </div>
@@ -374,15 +299,15 @@ const AudioMixerDock: React.FC = React.memo(() => {
   };
 
   return (
-    <div className="lg:col-span-4 bg-[#1f2633] border border-[#2d3748] rounded-lg p-2.5 flex flex-col justify-between shadow-md">
+    <div className="lg:col-span-3 min-w-0 bg-[#1f2633] border border-[#2d3748] rounded-lg p-2.5 flex flex-col justify-between shadow-md">
       <div>
         <div className="flex items-center justify-between pb-1.5 border-b border-slate-700 text-xs font-bold text-slate-200">
-          <span>Audio Mixer</span>
-          <span className="text-[10px] text-slate-400 font-mono">dB Faders · Stereo Peak</span>
+          <span className="truncate">Audio Mixer</span>
+          <span className="text-[10px] text-slate-400 font-mono truncate">dB Faders · Stereo</span>
         </div>
 
         {/* Multi-Channel Vertical VU Meter Strips */}
-        <div className="mt-2 grid grid-cols-4 gap-2">
+        <div className="mt-2 grid grid-cols-4 gap-1.5 max-h-48 overflow-y-auto pr-0.5">
           {audioChannels.map((ch) => (
             <div
               key={ch.id}
@@ -485,28 +410,33 @@ AudioMixerDock.displayName = 'AudioMixerDock';
 
 export const ObsSceneSwitcherPanel: React.FC = () => {
   const {
-    playout,
-    selectedVodProgram,
     activeChannel,
-    liveStudioStream,
-    isLiveStudioBroadcasting,
     addCustomTickerItem,
-    isTickerVisible,
-    setIsTickerVisible,
     setIsFlashNewsModalOpen,
-    youtubeStreamKey,
     screenShareStream,
     isScreenSharing,
     startScreenShare,
     stopScreenShare,
     syncSwitcherProgramToNetwork,
     injectScte35Cue,
+    switcherBus,
+    stagePreviewScene,
+    takeProgramScene,
+    cutSwitcher,
+    autoTransitionSwitcher,
+    setSwitcherTransition,
+    setSwitcherStudioMode,
+    toggleSwitcherStreaming,
+    toggleSwitcherRecording,
+    toggleSwitcherVirtualCam,
+    updateSwitcherSceneSource,
+    toggleSwitcherSourceEnabled,
+    toggleSwitcherSourceLocked,
+    addSwitcherScene,
+    removeSwitcherScene,
+    moveSwitcherScene,
   } = useBroadcast();
 
-  // Top Menu States
-  const [activeMenuOpen, setActiveMenuOpen] = useState<string | null>(null);
-
-  // Docks Visibility States (from Docks menu dropdown)
   const [visibleDocks, setVisibleDocks] = useState<{
     scenes: boolean;
     sources: boolean;
@@ -514,7 +444,6 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
     transitions: boolean;
     controls: boolean;
     flashNews: boolean;
-    stats: boolean;
   }>({
     scenes: true,
     sources: true,
@@ -522,323 +451,74 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
     transitions: true,
     controls: true,
     flashNews: false,
-    stats: false,
   });
 
-  // OBS Studio Mode State
-  const [isStudioMode, setIsStudioMode] = useState<boolean>(true);
-  const [isStreaming, setIsStreaming] = useState<boolean>(isLiveStudioBroadcasting);
-  const [isRecording, setIsRecording] = useState<boolean>(false);
-  const [isVirtualCam, setIsVirtualCam] = useState<boolean>(false);
-  const [streamUptimeSec, setStreamUptimeSec] = useState<number>(1458); // 24m 18s
+  const [streamUptimeSec, setStreamUptimeSec] = useState<number>(1458);
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>('src-1-stream');
 
-  // Scene definitions with verified YouTube and VOD sources
-  const [scenes, setScenes] = useState<ObsScene[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem(OBS_SCENES_STORAGE_KEY);
-        if (saved) return JSON.parse(saved);
-      } catch {}
-    }
-    return [
-      {
-        id: 'scene-1',
-        name: 'Scene',
-        transitionDurationMs: 300,
-        sources: [
-          {
-            id: 'src-1-stream',
-            name: 'Media',
-            type: 'vod_clip',
-            enabled: true,
-            locked: false,
-            streamUrl: 'https://www.youtube.com/watch?v=dp8PhLsUcFE', // Bloomberg Global Markets Live
-            zIndex: 1,
-            cropOrPip: 'fullscreen',
-            volume: 100,
-          },
-          {
-            id: 'src-1-cam',
-            name: 'Window Capture',
-            type: 'camera',
-            enabled: true,
-            locked: false,
-            streamUrl: 'https://www.youtube.com/watch?v=dp8PhLsUcFE', // Bloomberg Global Markets Live
-            zIndex: 2,
-            cropOrPip: 'pip_bottom_right',
-            volume: 90,
-          },
-          {
-            id: 'src-1-browser',
-            name: 'Browser',
-            type: 'browser',
-            enabled: true,
-            locked: true,
-            streamUrl: 'https://www.youtube.com/watch?v=jfKfPfyJRdk',
-            zIndex: 3,
-            cropOrPip: 'fullscreen',
-          },
-          {
-            id: 'src-1-display',
-            name: 'Display Capture',
-            type: 'display',
-            enabled: false,
-            locked: false,
-            streamUrl: 'https://www.youtube.com/watch?v=21X5lGlDOfg',
-            zIndex: 0,
-            cropOrPip: 'fullscreen',
-          },
-        ],
-      },
-      {
-        id: 'scene-2',
-        name: 'Scene 2',
-        transitionDurationMs: 300,
-        sources: [
-          {
-            id: 'src-2-screen',
-            name: 'Display Capture (1080p)',
-            type: 'display',
-            enabled: true,
-            locked: true,
-            streamUrl: 'https://www.youtube.com/watch?v=21X5lGlDOfg', // NASA ISS Live
-            zIndex: 1,
-            cropOrPip: 'fullscreen',
-          },
-          {
-            id: 'src-2-cam',
-            name: 'Facecam PiP (Top Right)',
-            type: 'camera',
-            enabled: true,
-            locked: false,
-            streamUrl: 'https://www.youtube.com/watch?v=dp8PhLsUcFE',
-            zIndex: 2,
-            cropOrPip: 'pip_top_right',
-            volume: 85,
-          },
-        ],
-      },
-      {
-        id: 'scene-3',
-        name: 'Sports Stadium Live',
-        transitionDurationMs: 500,
-        sources: [
-          {
-            id: 'src-3-srt',
-            name: 'SRT Sports Main Feed',
-            type: 'srt_ingest',
-            enabled: true,
-            locked: true,
-            streamUrl: 'https://test-streams.mux.dev/test_001/stream.m3u8',
-            zIndex: 1,
-            cropOrPip: 'fullscreen',
-            volume: 100,
-          },
-          {
-            id: 'src-3-lower',
-            name: 'Match Scoreboard Overlay',
-            type: 'graphic_overlay',
-            enabled: true,
-            locked: true,
-            zIndex: 2,
-            cropOrPip: 'fullscreen',
-          },
-        ],
-      },
-      {
-        id: 'scene-4',
-        name: '2-Up Host & Guest Split',
-        transitionDurationMs: 300,
-        sources: [
-          {
-            id: 'src-4-cam1',
-            name: 'Anchor Desk (Left)',
-            type: 'camera',
-            enabled: true,
-            locked: false,
-            streamUrl: 'https://www.youtube.com/watch?v=dp8PhLsUcFE',
-            zIndex: 1,
-            cropOrPip: 'split_left',
-            volume: 90,
-          },
-          {
-            id: 'src-4-cam2',
-            name: 'Remote Guest (Right)',
-            type: 'camera',
-            enabled: true,
-            locked: false,
-            streamUrl: 'https://www.youtube.com/watch?v=jfKfPfyJRdk',
-            zIndex: 2,
-            cropOrPip: 'split_right',
-            volume: 90,
-          },
-        ],
-      },
-    ];
-  });
+  const scenes = switcherBus.scenes;
+  const activeProgramSceneId = switcherBus.programSceneId;
+  const activePreviewSceneId = switcherBus.previewSceneId;
+  const isTransitioning = switcherBus.isTransitioning;
+  const tbarProgress = switcherBus.tbarProgress;
+  const transitionType = switcherBus.transitionType;
+  const transitionDuration = switcherBus.transitionDurationMs;
+  const isStudioMode = switcherBus.isStudioMode;
+  const isStreaming = switcherBus.isStreaming;
+  const isRecording = switcherBus.isRecording;
+  const isVirtualCam = switcherBus.isVirtualCam;
 
-  // Switcher Bus States
-  const [activeProgramSceneId, setActiveProgramSceneId] = useState<string>('scene-1');
-  const [activePreviewSceneId, setActivePreviewSceneId] = useState<string>('scene-2');
-  const [isTransitioning, setIsTransitioning] = useState<boolean>(false);
-  const [tbarProgress, setTbarProgress] = useState<number>(0);
-  const [transitionType, setTransitionType] = useState<'Fade' | 'Cut' | 'Slide' | 'Stinger'>('Fade');
-  const [transitionDuration, setTransitionDuration] = useState<number>(300);
-
-  // Inline Quick Flash News in Dock
   const [quickNewsHeadline, setQuickNewsHeadline] = useState<string>('');
   const [quickNewsCategory, setQuickNewsCategory] = useState<string>('BREAKING');
   const [quickNewsSuccess, setQuickNewsSuccess] = useState<boolean>(false);
 
-  // Assign Video Modal State
   const [assignmentModalTarget, setAssignmentModalTarget] = useState<{
     sceneId: string;
     sourceId: string;
     targetName: string;
   } | null>(null);
 
-  // Save scenes to localStorage
-  const saveScenes = (updatedScenes: ObsScene[]) => {
-    setScenes(updatedScenes);
-    try {
-      localStorage.setItem(OBS_SCENES_STORAGE_KEY, JSON.stringify(updatedScenes));
-    } catch {}
-  };
-
   const programScene = scenes.find((s) => s.id === activeProgramSceneId) || scenes[0];
   const previewScene = scenes.find((s) => s.id === activePreviewSceneId) || scenes[1] || scenes[0];
 
-  // Stream uptime timer
   useEffect(() => {
     if (!isStreaming) return;
     const t = setInterval(() => setStreamUptimeSec((s) => s + 1), 1000);
     return () => clearInterval(t);
   }, [isStreaming]);
 
-  // CUT transition: Program becomes Preview, Preview becomes Program
   const handleCut = () => {
-    const prevPgm = activeProgramSceneId;
-    const nextPgm = activePreviewSceneId;
-    setActiveProgramSceneId(nextPgm);
-    setActivePreviewSceneId(prevPgm);
-    setTbarProgress(0);
-
-    // Synchronize directly with Main TV Network & YouTube Live stream!
-    const targetScene = scenes.find((s) => s.id === nextPgm);
-    if (targetScene) {
-      const primarySource = targetScene.sources.find((s) => s.enabled);
-      const isDisplay = targetScene.sources.some((s) => s.type === 'display' && s.enabled);
-      const targetUrl = isDisplay && isScreenSharing
-        ? '/uploads/screen_live_stream.webm'
-        : primarySource?.streamUrl || '/master_broadcast_feed.mp4';
-      syncSwitcherProgramToNetwork(targetUrl, targetScene.name);
-    }
+    cutSwitcher('obs');
   };
 
-  // Fade transition with duration
   const handleFadeTransition = (durationMs: number = transitionDuration) => {
-    if (isTransitioning) return;
-    setIsTransitioning(true);
-    let step = 0;
-    const intervalTime = Math.max(16, durationMs / 20);
-    const stepIncrement = 1 / (durationMs / intervalTime);
-
-    const interval = setInterval(() => {
-      step += stepIncrement;
-      setTbarProgress(Math.min(1, step));
-      if (step >= 1) {
-        clearInterval(interval);
-        handleCut();
-        setIsTransitioning(false);
-        setTbarProgress(0);
-      }
-    }, intervalTime);
+    autoTransitionSwitcher(durationMs, 'obs');
   };
 
-  // Fade to black transition
   const handleFadeToBlack = () => {
-    handleFadeTransition(300);
+    autoTransitionSwitcher(300, 'obs');
   };
 
-  // Toggle Source Enabled
   const toggleSourceEnabled = (sceneId: string, sourceId: string) => {
-    const updated = scenes.map((sc) => {
-      if (sc.id !== sceneId) return sc;
-      return {
-        ...sc,
-        sources: sc.sources.map((src) => {
-          if (src.id !== sourceId) return src;
-          return { ...src, enabled: !src.enabled };
-        }),
-      };
-    });
-    saveScenes(updated);
+    toggleSwitcherSourceEnabled(sceneId, sourceId);
   };
 
-  // Toggle Source Locked
   const toggleSourceLocked = (sceneId: string, sourceId: string) => {
-    const updated = scenes.map((sc) => {
-      if (sc.id !== sceneId) return sc;
-      return {
-        ...sc,
-        sources: sc.sources.map((src) => {
-          if (src.id !== sourceId) return src;
-          return { ...src, locked: !src.locked };
-        }),
-      };
-    });
-    saveScenes(updated);
+    toggleSwitcherSourceLocked(sceneId, sourceId);
   };
 
-  // Add New Scene
   const handleAddScene = () => {
-    const newIdx = scenes.length + 1;
-    const newScene: ObsScene = {
-      id: `scene-${Date.now()}`,
-      name: `Scene ${newIdx}`,
-      transitionDurationMs: 300,
-      sources: [
-        {
-          id: `src-${Date.now()}-1`,
-          name: 'Media Feed',
-          type: 'vod_clip',
-          enabled: true,
-          locked: false,
-          streamUrl: 'https://www.youtube.com/watch?v=dp8PhLsUcFE',
-          zIndex: 1,
-          cropOrPip: 'fullscreen',
-        },
-      ],
-    };
-    saveScenes([...scenes, newScene]);
-    setActivePreviewSceneId(newScene.id);
+    addSwitcherScene();
   };
 
-  // Remove Active Preview Scene
   const handleRemoveScene = () => {
-    if (scenes.length <= 1) return;
-    const filtered = scenes.filter((s) => s.id !== activePreviewSceneId);
-    saveScenes(filtered);
-    setActivePreviewSceneId(filtered[0]?.id || 'scene-1');
+    removeSwitcherScene(activePreviewSceneId);
   };
 
-  // Move Scene Up / Down
   const handleMoveScene = (direction: 'up' | 'down') => {
-    const idx = scenes.findIndex((s) => s.id === activePreviewSceneId);
-    if (idx === -1) return;
-    if (direction === 'up' && idx === 0) return;
-    if (direction === 'down' && idx === scenes.length - 1) return;
-
-    const copy = [...scenes];
-    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-    const temp = copy[idx];
-    copy[idx] = copy[targetIdx];
-    copy[targetIdx] = temp;
-    saveScenes(copy);
+    moveSwitcherScene(activePreviewSceneId, direction);
   };
 
-  // Post Quick News from inline dock
   const handlePostQuickNews = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!quickNewsHeadline.trim()) return;
@@ -853,7 +533,6 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
     setTimeout(() => setQuickNewsSuccess(false), 3000);
   };
 
-  // Format uptime HH:MM:SS
   const formatTime = (totalSec: number) => {
     const h = Math.floor(totalSec / 3600).toString().padStart(2, '0');
     const m = Math.floor((totalSec % 3600) / 60).toString().padStart(2, '0');
@@ -943,8 +622,8 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setIsStudioMode(!isStudioMode)}
-            className={`px-2 py-1 rounded text-[11px] font-bold border transition-all ${
+            onClick={() => setSwitcherStudioMode(!isStudioMode)}
+            className={`px-2 py-1 rounded text-[11px] font-bold border transition-all whitespace-nowrap shrink-0 ${
               isStudioMode
                 ? 'bg-blue-600 border-blue-500 text-white'
                 : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
@@ -955,18 +634,15 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
         </div>
       </div>
 
-      {/* ======================================================== */}
-      {/* 2. DUAL MONITORS & TRANSITION BAR (STUDIO SWITCHER MODE) */}
-      {/* ======================================================== */}
-      {/* Integrated Multi-Device Playout & Ad Ingestion Bar */}
+      {/* Unified Switcher Bus Sync Bar */}
       <div className="bg-[#141820] border-b border-[#2a313e] px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="font-bold text-white uppercase tracking-wider text-[11px] flex items-center gap-1.5 font-mono">
-            <Radio className="w-3.5 h-3.5 text-red-500 animate-pulse" />
-            <span>Master Program Bus:</span>
+            <Radio className="w-3.5 h-3.5 text-red-500" />
+            <span>Master Program Bus</span>
           </span>
-          <span className="px-2 py-0.5 rounded bg-red-950 border border-red-700/80 text-red-200 font-bold font-mono text-[11px]">
-            PGM ON-AIR: {programScene.name}
+          <span className="font-mono text-[11px] text-red-300 font-bold">
+            PGM: {programScene.name} · CH {activeChannel.channelNumber} · Slot {switcherBus.multiviewProgramSlotId.replace('src-', '').toUpperCase()}
           </span>
           <button
             type="button"
@@ -974,11 +650,11 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
               const src = programScene.sources.find((s) => s.enabled);
               const isDisplay = programScene.sources.some((s) => s.type === 'display' && s.enabled);
               const targetUrl = isDisplay && isScreenSharing
-                ? '/uploads/screen_live_stream.webm'
+                ? 'live-pipe'
                 : src?.streamUrl || '/master_broadcast_feed.mp4';
-              syncSwitcherProgramToNetwork(targetUrl, programScene.name);
+              syncSwitcherProgramToNetwork(targetUrl, programScene.name, 'obs', src?.serverStreamUrl);
             }}
-            className="px-2.5 py-1 bg-red-600 hover:bg-red-500 text-white rounded font-bold text-[11px] transition-colors flex items-center gap-1.5 shadow-md shadow-red-600/30"
+            className="px-2.5 py-1 bg-red-600 hover:bg-red-500 text-white rounded font-bold text-[11px] transition-colors flex items-center gap-1.5 shadow-md shadow-red-600/30 whitespace-nowrap shrink-0"
             title="Synchronize this Program scene directly with Main TV Screen and YouTube Stream"
           >
             <Radio className="w-3 h-3" />
@@ -988,18 +664,20 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
 
         {/* Live Screen Share & Quick SCTE-35 Ads */}
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Screen Share Quick Control */}
           {!isScreenSharing ? (
             <button
               type="button"
               onClick={async () => {
-                const stream = await startScreenShare();
-                if (stream) {
-                  setActiveProgramSceneId('scene-2');
-                  syncSwitcherProgramToNetwork('/uploads/screen_live_stream.webm', 'Live Screen Share');
+                try {
+                  const stream = await startScreenShare();
+                  if (stream) {
+                    takeProgramScene('scene-2', 'obs', true);
+                  }
+                } catch (err) {
+                  console.warn('Screen share start error:', err);
                 }
               }}
-              className="px-3 py-1 bg-cyan-600 hover:bg-cyan-500 text-black font-bold text-xs rounded transition-colors flex items-center gap-1.5 shadow"
+              className="px-3 py-1 bg-cyan-600 hover:bg-cyan-500 text-black font-bold text-xs rounded transition-colors flex items-center gap-1.5 shadow whitespace-nowrap shrink-0"
             >
               <Monitor className="w-3.5 h-3.5" />
               <span>Share Screen to Program</span>
@@ -1146,13 +824,12 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
               value={tbarProgress}
               onChange={(e) => {
                 const val = parseFloat(e.target.value);
-                setTbarProgress(val);
-                if (val >= 0.98) {
+                if (val >= 0.96) {
                   handleCut();
-                  setTbarProgress(0);
                 }
               }}
               className="w-full accent-emerald-500 h-1.5 bg-slate-800 rounded cursor-pointer"
+              title="Drag to cut Preview to Program across all synchronized switchers"
             />
           </div>
         </div>
@@ -1161,12 +838,12 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
         <div className="flex-1 w-full bg-[#0a0d13] border-2 border-red-500 rounded-lg overflow-hidden flex flex-col shadow-xl">
           <div className="bg-red-950/90 border-b border-red-500/60 px-3 py-1.5 flex items-center justify-between text-xs">
             <span className="font-bold text-white flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
+              <span className="w-2 h-2 rounded-full bg-red-500"></span>
               <span>Program: {programScene.name}</span>
             </span>
             <div className="flex items-center gap-2 text-[10px] text-red-200 font-mono">
-              <span className="px-1.5 py-0.5 rounded bg-red-600 text-white font-bold">LIVE ON AIR</span>
-              <span className="hidden sm:inline">1920x1080 @ 60.00 FPS</span>
+              <span className="font-bold text-white">LIVE ON AIR</span>
+              <span className="hidden sm:inline">· 1920x1080 @ 60.00 FPS</span>
             </div>
           </div>
           <div className="relative aspect-video w-full bg-black">
@@ -1181,16 +858,16 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
       </div>
 
       {/* ======================================================== */}
-      {/* 3. OBS DOCKS SYSTEM (Scenes, Sources, Mixer, Controls)   */}
+      {/* 3. DOCKS SYSTEM (Scenes, Sources, Mixer, Controls)       */}
       {/* ======================================================== */}
       <div className="p-3 bg-[#181d26] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 flex-1 min-h-[300px]">
         {/* DOCK 1: SCENES DOCK (2 cols) */}
         {visibleDocks.scenes && (
-          <div className="lg:col-span-2 bg-[#1f2633] border border-[#2d3748] rounded-lg p-2.5 flex flex-col justify-between shadow-md">
+          <div className="lg:col-span-2 min-w-0 bg-[#1f2633] border border-[#2d3748] rounded-lg p-2.5 flex flex-col justify-between shadow-md">
             <div>
               <div className="flex items-center justify-between pb-1.5 border-b border-slate-700 text-xs font-bold text-slate-200">
                 <span>Scenes</span>
-                <span className="text-[10px] text-slate-400 font-mono">({scenes.length})</span>
+                <span className="text-[10px] text-slate-400 font-mono tabular-nums">({scenes.length})</span>
               </div>
 
               {/* Scenes List */}
@@ -1201,7 +878,9 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
                   return (
                     <div
                       key={sc.id}
-                      onClick={() => setActivePreviewSceneId(sc.id)}
+                      onClick={() => stagePreviewScene(sc.id, 'obs')}
+                      onDoubleClick={() => takeProgramScene(sc.id, 'obs', true)}
+                      title="Click to cue Preview · Double-click to cut to Program"
                       className={`px-2 py-1.5 rounded text-xs font-medium cursor-pointer transition-colors flex items-center justify-between ${
                         isPvw
                           ? 'bg-blue-600 text-white font-bold'
@@ -1266,7 +945,7 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
 
         {/* DOCK 2: SOURCES DOCK (3 cols) */}
         {visibleDocks.sources && (
-          <div className="lg:col-span-3 bg-[#1f2633] border border-[#2d3748] rounded-lg p-2.5 flex flex-col justify-between shadow-md">
+          <div className="lg:col-span-3 min-w-0 bg-[#1f2633] border border-[#2d3748] rounded-lg p-2.5 flex flex-col justify-between shadow-md">
             <div>
               <div className="flex items-center justify-between pb-1.5 border-b border-slate-700 text-xs font-bold text-slate-200">
                 <span className="truncate">Sources: {previewScene.name}</span>
@@ -1383,9 +1062,9 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
         {/* DOCK 3: AUDIO MIXER DOCK (4 cols) - Dedicated Isolated Component */}
         {visibleDocks.audioMixer && <AudioMixerDock />}
 
-        {/* DOCK 4: SCENE TRANSITIONS DOCK (1.5 cols) */}
+        {/* DOCK 4: SCENE TRANSITIONS DOCK (2 cols) */}
         {visibleDocks.transitions && (
-          <div className="lg:col-span-1.5 bg-[#1f2633] border border-[#2d3748] rounded-lg p-2.5 flex flex-col justify-between shadow-md">
+          <div className="lg:col-span-2 min-w-0 bg-[#1f2633] border border-[#2d3748] rounded-lg p-2.5 flex flex-col justify-between shadow-md">
             <div>
               <div className="pb-1.5 border-b border-slate-700 text-xs font-bold text-slate-200">
                 <span>Transitions</span>
@@ -1396,7 +1075,7 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
                   <label className="text-[10px] text-slate-400 block mb-1">Type</label>
                   <select
                     value={transitionType}
-                    onChange={(e) => setTransitionType(e.target.value as any)}
+                    onChange={(e) => setSwitcherTransition(e.target.value as any, transitionDuration)}
                     className="w-full bg-[#171c26] border border-slate-700 rounded px-2 py-1 text-xs text-white"
                   >
                     <option value="Fade">Fade</option>
@@ -1412,11 +1091,11 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
                     <input
                       type="number"
                       value={transitionDuration}
-                      onChange={(e) => setTransitionDuration(Number(e.target.value) || 300)}
+                      onChange={(e) => setSwitcherTransition(transitionType, Number(e.target.value) || 300)}
                       step={50}
                       min={0}
                       max={5000}
-                      className="w-full bg-[#171c26] border border-slate-700 rounded px-2 py-1 text-xs text-white font-mono"
+                      className="w-full bg-[#171c26] border border-slate-700 rounded px-2 py-1 text-xs text-white font-mono tabular-nums"
                     />
                     <span className="text-[10px] text-slate-500 font-mono">ms</span>
                   </div>
@@ -1436,9 +1115,9 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
           </div>
         )}
 
-        {/* DOCK 5: CONTROLS DOCK (1.5 cols) */}
+        {/* DOCK 5: CONTROLS DOCK (2 cols) */}
         {visibleDocks.controls && (
-          <div className="lg:col-span-1.5 bg-[#1f2633] border border-[#2d3748] rounded-lg p-2.5 flex flex-col justify-between shadow-md">
+          <div className="lg:col-span-2 min-w-0 bg-[#1f2633] border border-[#2d3748] rounded-lg p-2.5 flex flex-col justify-between shadow-md">
             <div>
               <div className="pb-1.5 border-b border-slate-700 text-xs font-bold text-slate-200">
                 <span>Controls</span>
@@ -1448,10 +1127,10 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
               <div className="mt-2 space-y-1.5">
                 <button
                   type="button"
-                  onClick={() => setIsStreaming(!isStreaming)}
+                  onClick={() => toggleSwitcherStreaming()}
                   className={`w-full py-1.5 rounded text-xs font-bold transition-all shadow ${
                     isStreaming
-                      ? 'bg-red-600 text-white animate-pulse'
+                      ? 'bg-red-600 text-white'
                       : 'bg-[#2b3545] hover:bg-[#374459] text-slate-200 hover:text-white'
                   }`}
                 >
@@ -1460,7 +1139,7 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
 
                 <button
                   type="button"
-                  onClick={() => setIsRecording(!isRecording)}
+                  onClick={() => toggleSwitcherRecording()}
                   className={`w-full py-1.5 rounded text-xs font-bold transition-all ${
                     isRecording
                       ? 'bg-amber-600 text-white'
@@ -1472,19 +1151,19 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
 
                 <button
                   type="button"
-                  onClick={() => setIsVirtualCam(!isVirtualCam)}
+                  onClick={() => toggleSwitcherVirtualCam()}
                   className={`w-full py-1.5 rounded text-xs font-bold transition-all ${
                     isVirtualCam
                       ? 'bg-emerald-600 text-white'
                       : 'bg-[#2b3545] hover:bg-[#374459] text-slate-200 hover:text-white'
                   }`}
                 >
-                  Start Virtual Cam
+                  {isVirtualCam ? 'Stop Virtual Cam' : 'Start Virtual Cam'}
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setIsStudioMode(!isStudioMode)}
+                  onClick={() => setSwitcherStudioMode(!isStudioMode)}
                   className={`w-full py-1.5 rounded text-xs font-bold transition-all ${
                     isStudioMode
                       ? 'bg-blue-600 text-white'
@@ -1597,18 +1276,14 @@ export const ObsSceneSwitcherPanel: React.FC = () => {
           isOpen={true}
           onClose={() => setAssignmentModalTarget(null)}
           targetSourceName={assignmentModalTarget.targetName}
-          onSelectSource={(url, title) => {
-            const updated = scenes.map((sc) => {
-              if (sc.id !== assignmentModalTarget.sceneId) return sc;
-              return {
-                ...sc,
-                sources: sc.sources.map((src) => {
-                  if (src.id !== assignmentModalTarget.sourceId) return src;
-                  return { ...src, streamUrl: url, name: title };
-                }),
-              };
-            });
-            saveScenes(updated);
+          onSelectSource={(url, title, _thumb, serverStreamUrl) => {
+            updateSwitcherSceneSource(
+              assignmentModalTarget.sceneId,
+              assignmentModalTarget.sourceId,
+              url,
+              title,
+              serverStreamUrl
+            );
           }}
         />
       )}

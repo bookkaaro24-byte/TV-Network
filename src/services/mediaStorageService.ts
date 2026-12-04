@@ -73,8 +73,8 @@ export async function saveMediaToStorage(
   }
 ): Promise<string> {
   const db = await getDB();
-  // If file is large (> 35MB) and serverStreamUrl is available, omit heavy blob to avoid browser quota limits
-  const shouldOmitBlob = Boolean(metadata.serverStreamUrl && fileOrBlob && fileOrBlob.size > 35 * 1024 * 1024);
+  // If file is extremely large (> 200MB) and serverStreamUrl is available, omit heavy blob; otherwise attempt local blob backup (quota errors safely fallback below)
+  const shouldOmitBlob = Boolean(metadata.serverStreamUrl && fileOrBlob && fileOrBlob.size > 200 * 1024 * 1024);
 
   const item: StoredMediaItem = {
     id,
@@ -224,6 +224,75 @@ export async function getAllStoredMedia(): Promise<StoredMediaItem[]> {
   } catch {
     return [];
   }
+}
+
+/**
+ * Retrieve the raw Blob for a stored media item (by id, title, serverStreamUrl, or extra candidate hints)
+ */
+export async function getStoredMediaBlob(
+  idOrNameOrUrl: string,
+  extraHints: Array<string | undefined | null> = []
+): Promise<{ id: string; name: string; blob: Blob } | null> {
+  try {
+    const items = await getAllStoredMedia();
+    const hints = [idOrNameOrUrl, ...extraHints]
+      .filter((h): h is string => typeof h === 'string' && h.trim().length > 0)
+      .map((h) => h.trim());
+
+    const normalize = (val: string) => val.split('?')[0].trim().toLowerCase();
+    const basename = (val: string) => {
+      const clean = normalize(val);
+      const parts = clean.split('/');
+      return parts[parts.length - 1] || clean;
+    };
+
+    const match = items.find((item) => {
+      if (!item.blob || item.blob.size <= 0) return false;
+      const itemId = normalize(item.id || '');
+      const itemName = normalize(item.name || '');
+      const itemServer = normalize(item.serverStreamUrl || '');
+      const itemBase = itemServer ? basename(itemServer) : '';
+
+      return hints.some((rawHint) => {
+        const hNorm = normalize(rawHint);
+        const hBase = basename(rawHint);
+        if (itemId && itemId === hNorm) return true;
+        if (itemName && (itemName === hNorm || hNorm.includes(itemName) || itemName.includes(hNorm))) return true;
+        if (itemServer && (hNorm.includes(itemServer) || (itemBase && itemBase === hBase))) return true;
+        return false;
+      });
+    });
+
+    if (match && match.blob) {
+      return { id: match.id, name: match.name, blob: match.blob };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Update persisted serverStreamUrl for an existing IndexedDB item after re-syncing to server
+ */
+export async function updateStoredMediaServerUrl(id: string, serverStreamUrl: string): Promise<void> {
+  try {
+    const db = await getDB();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const getReq = store.get(id);
+      getReq.onsuccess = () => {
+        const existing = getReq.result as StoredMediaItem | undefined;
+        if (existing) {
+          existing.serverStreamUrl = serverStreamUrl;
+          store.put(existing);
+        }
+        resolve();
+      };
+      getReq.onerror = () => resolve();
+    });
+  } catch {}
 }
 
 /**

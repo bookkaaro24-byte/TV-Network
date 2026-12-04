@@ -1,7 +1,7 @@
 /**
  * Ad Creative Inventory for SSAI (Server-Side Ad Insertion) & SCTE-35 Ingest
- * Provides verified high-definition commercial spots with zero CORS issues,
- * plus customizable advertiser metadata and CTA links.
+ * Uses locally-served, animated branded commercial MP4 spots (/ads/*.mp4) and
+ * poster images (/ads/*.png) with zero CORS or 403 failures.
  */
 
 export interface AdCreative {
@@ -18,6 +18,9 @@ export interface AdCreative {
   isCustom?: boolean;
 }
 
+export const DEFAULT_AD_VIDEO_URL = '/ads/ad_google_cloud.mp4';
+export const DEFAULT_AD_THUMBNAIL_URL = '/ads/ad_google_cloud.png';
+
 export const VERIFIED_AD_INVENTORY: AdCreative[] = [
   {
     id: 'ad-google-cloud',
@@ -25,83 +28,153 @@ export const VERIFIED_AD_INVENTORY: AdCreative[] = [
     advertiser: 'Google Cloud AI',
     category: 'tech',
     durationSeconds: 15,
-    // Reliable, fast-loading direct MP4 video asset
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=800&q=80',
+    videoUrl: '/ads/ad_google_cloud.mp4',
+    thumbnailUrl: '/ads/ad_google_cloud.png',
     callToActionUrl: 'https://cloud.google.com/ai',
-    callToActionText: 'Explore Gemini Models',
-    description: 'Scalable GPU clusters, TPU v5e accelerators, and Gemini 1.5 Pro reasoning models.',
+    callToActionText: 'Explore Cloud AI',
+    description: 'Scalable GPU clusters and fast enterprise reasoning infrastructure.',
   },
   {
     id: 'ad-apex-motors',
-    title: 'Formula Apex EV: 0 to 100 in 1.8s · Pure Electric Aerodynamics',
-    advertiser: 'Apex Automotive',
+    title: 'Kaaro Motors EV: All-Electric Performance Sedan',
+    advertiser: 'Kaaro Motors EV',
     category: 'automotive',
-    durationSeconds: 30,
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?auto=format&fit=crop&w=800&q=80',
-    callToActionUrl: 'https://apex-racing.example.com',
-    callToActionText: 'Configure Your Track Edition',
-    description: 'Active active-downforce carbon fiber chassis engineered for high-speed endurance.',
+    durationSeconds: 15,
+    videoUrl: '/ads/ad_apex_motors.mp4',
+    thumbnailUrl: '/ads/ad_apex_motors.png',
+    callToActionUrl: 'https://bookkaaro.tv/#motors-ev',
+    callToActionText: 'Explore EV Lineup',
+    description: 'Dual-motor all-wheel drive and 600 km fast-charge range.',
   },
   {
     id: 'ad-chronos-swiss',
-    title: 'Chronos Geneve: Official Timekeeper of Apex Digital TV Network',
+    title: 'Chronos Geneve: Official Broadcast Timekeeper',
     advertiser: 'Chronos Engineering',
     category: 'luxury',
     durationSeconds: 15,
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1524805444758-089113d48a6d?auto=format&fit=crop&w=800&q=80',
-    callToActionUrl: 'https://chronos-watches.example.com',
-    callToActionText: 'View Masterpiece Collection',
-    description: 'Handcrafted titanium tourbillon movements certified to ±0.5 seconds per year.',
+    videoUrl: '/ads/ad_chronos_swiss.mp4',
+    thumbnailUrl: '/ads/ad_chronos_swiss.png',
+    callToActionUrl: 'https://bookkaaro.tv/#chronos',
+    callToActionText: 'View Collection',
+    description: 'Precision titanium chronographs engineered for championship timing.',
   },
   {
     id: 'ad-nike-sports',
-    title: 'Nike Performance Lab: Unstoppable Speed & Athletic Analytics',
-    advertiser: 'Nike Athletic Labs',
+    title: 'Pro Performance Lab: Built for Match Day Speed',
+    advertiser: 'Sports Kaaro Labs',
     category: 'sports',
     durationSeconds: 15,
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=800&q=80',
-    callToActionUrl: 'https://nike.example.com',
+    videoUrl: '/ads/ad_nike_sports.mp4',
+    thumbnailUrl: '/ads/ad_nike_sports.png',
+    callToActionUrl: 'https://bookkaaro.tv/#sports-pro',
     callToActionText: 'Shop Pro Series',
-    description: 'Biomechanical footwear built for world championship sprinters and marathoners.',
+    description: 'Lightweight carbon-plate training gear built for peak endurance.',
   },
   {
     id: 'ad-starlight-quantum',
-    title: 'Starlight Enterprise: Autonomous Cloud Cost & VRAM Optimization',
+    title: 'Starlight Cloud: Real-Time Infrastructure Scaling',
     advertiser: 'Starlight Computing',
     category: 'business',
-    durationSeconds: 20,
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyBlazes.mp4',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&w=800&q=80',
-    callToActionUrl: 'https://starlight.example.com',
-    callToActionText: 'Start Free 30-Day Trial',
-    description: 'Real-time telemetry and automated pod autoscaling for hyperscale Kubernetes clusters.',
+    durationSeconds: 15,
+    videoUrl: '/ads/ad_starlight_quantum.mp4',
+    thumbnailUrl: '/ads/ad_starlight_quantum.png',
+    callToActionUrl: 'https://bookkaaro.tv/#starlight',
+    callToActionText: 'Start Free Trial',
+    description: 'Automated workload routing and global low-latency edge delivery.',
   },
 ];
 
 const AD_INVENTORY_STORAGE_KEY = 'apex_ad_creative_inventory_v1';
+const DELETED_AD_IDS_STORAGE_KEY = 'apex_deleted_ad_ids_v1';
+
+const DEFAULT_AD_BY_ID = new Map(VERIFIED_AD_INVENTORY.map((a) => [a.id, a]));
+
+export function isInvalidOrSlateAdUrl(url?: string): boolean {
+  if (!url) return true;
+  const trimmed = url.trim();
+  return (
+    !trimmed ||
+    trimmed === '/master_broadcast_feed.mp4' ||
+    trimmed.endsWith('/master_broadcast_feed.mp4') ||
+    trimmed.includes('commondatastorage.googleapis.com/gtv-videos-bucket/sample')
+  );
+}
+
+function sanitizeAdCreative(item: AdCreative): AdCreative {
+  const def = DEFAULT_AD_BY_ID.get(item.id);
+  const needsVideoUpgrade = isInvalidOrSlateAdUrl(item.videoUrl);
+  const needsThumbUpgrade =
+    !item.thumbnailUrl || item.thumbnailUrl.includes('images.unsplash.com');
+  return {
+    ...item,
+    videoUrl: needsVideoUpgrade ? def?.videoUrl || DEFAULT_AD_VIDEO_URL : item.videoUrl,
+    thumbnailUrl: needsThumbUpgrade ? def?.thumbnailUrl || DEFAULT_AD_THUMBNAIL_URL : item.thumbnailUrl,
+  };
+}
+
+export function getDeletedAdIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(DELETED_AD_IDS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.filter((id): id is string => typeof id === 'string');
+      }
+    }
+  } catch (err) {
+    console.warn('Could not read deleted ad IDs:', err);
+  }
+  return [];
+}
+
+export function saveDeletedAdIds(ids: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(DELETED_AD_IDS_STORAGE_KEY, JSON.stringify(Array.from(new Set(ids))));
+  } catch (err) {
+    console.warn('Could not save deleted ad IDs:', err);
+  }
+}
+
+export function markAdIdDeleted(id: string): void {
+  const current = getDeletedAdIds();
+  if (!current.includes(id)) {
+    saveDeletedAdIds([...current, id]);
+  }
+}
+
+export function clearDeletedAdIds(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(DELETED_AD_IDS_STORAGE_KEY);
+  } catch {}
+}
 
 export function getStoredAdInventory(): AdCreative[] {
   if (typeof window === 'undefined') return VERIFIED_AD_INVENTORY;
   try {
+    const deletedSet = new Set(getDeletedAdIds());
     const raw = localStorage.getItem(AD_INVENTORY_STORAGE_KEY);
-    if (raw) {
+    if (raw !== null) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        // Merge with defaults to ensure verified entries exist
+      if (Array.isArray(parsed)) {
         const unique = new Map<string, AdCreative>();
         for (const item of parsed) {
-          if (item?.id) unique.set(item.id, item);
+          if (item?.id && !deletedSet.has(item.id)) {
+            unique.set(item.id, sanitizeAdCreative(item));
+          }
         }
+        // Only merge default spots that have not been explicitly deleted
         for (const def of VERIFIED_AD_INVENTORY) {
-          if (!unique.has(def.id)) unique.set(def.id, def);
+          if (!unique.has(def.id) && !deletedSet.has(def.id)) {
+            unique.set(def.id, def);
+          }
         }
         return Array.from(unique.values());
       }
     }
+    return VERIFIED_AD_INVENTORY.filter((def) => !deletedSet.has(def.id));
   } catch (err) {
     console.warn('Could not read stored ad inventory:', err);
   }

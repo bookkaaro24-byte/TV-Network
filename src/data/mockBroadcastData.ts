@@ -1,219 +1,232 @@
 /**
  * Mock Broadcast Data & 24-Hour EPG Schedule
- * Dynamically calculated relative to system time to guarantee active playout.
+ * Supports 10 Customizable Own Network Channels (CH 101-110) + dynamic timestamps.
  */
 
-import { BroadcastProgram, EPGSchedule, TickerItem, ChatMessage, PollData } from '../types/broadcast';
+import type { BroadcastProgram, EPGSchedule, TickerItem, ChatMessage, PollData, OwnChannelSlotId } from '../types/broadcast.ts';
 
-// Reliable HLS / Video test streams for browser playback with confirmed 200 CORS
+export const OWN_CHANNEL_IDS: OwnChannelSlotId[] = [
+  'apex-101',
+  'apex-102',
+  'apex-103',
+  'apex-104',
+  'apex-105',
+  'apex-106',
+  'apex-107',
+  'apex-108',
+  'apex-109',
+  'apex-110',
+];
+
+export interface OwnChannelTemplate {
+  channelId: OwnChannelSlotId;
+  channelNumber: number;
+  channelName: string;
+  callSign: string;
+  category: string;
+  logoUrl: string;
+  contentType: 'business' | 'podcast' | 'sports';
+  streamUrl: string;
+  programTitle: string;
+  programDescription: string;
+  nextTitle: string;
+  thumbnail: string;
+  hostOrTeams: string;
+}
+
+export const OWN_CHANNELS_CATALOG: OwnChannelTemplate[] = [
+  {
+    channelId: 'apex-101',
+    channelNumber: 101,
+    channelName: 'BIZ KAARO',
+    callSign: 'BIZ-KAARO-HD',
+    category: 'Business & Entrepreneurship',
+    logoUrl: '/assets/branding/biz-kaaro-logo.png',
+    contentType: 'business',
+    streamUrl: '/api/channels/apex-101/live.m3u8',
+    programTitle: 'Venture Boardroom: Scaling $0M to $100M ARR',
+    programDescription: 'Founders and managing partners dissect unit economics, CAC paybacks, and net retention tactics.',
+    nextTitle: 'Macro Outlook: Global Markets & Capital Liquidity',
+    thumbnail: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&w=800&q=80',
+    hostOrTeams: 'Rachel Sterling & Founders Circle',
+  },
+  {
+    channelId: 'apex-102',
+    channelNumber: 102,
+    channelName: 'ENT KAARO',
+    callSign: 'ENT-KAARO-HD',
+    category: 'Entertainment',
+    logoUrl: '/assets/branding/ent-kaaro-logo.png',
+    contentType: 'podcast',
+    streamUrl: '/api/channels/apex-102/live.m3u8',
+    programTitle: 'Neural Architecture: Reasoning Engines & Studio Live',
+    programDescription: 'Live entertainment talk shows, creator roundtables, and late-night cultural showcases.',
+    nextTitle: 'Silicon Frontiers: Creator Economy & Live Talk',
+    thumbnail: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=800&q=80',
+    hostOrTeams: 'Ent Kaaro Live Desk',
+  },
+  {
+    channelId: 'apex-103',
+    channelNumber: 103,
+    channelName: 'SPORTS KAARO',
+    callSign: 'SPORTS-KAARO-HD',
+    category: 'Sports',
+    logoUrl: '/assets/branding/sports-kaaro-logo.png',
+    contentType: 'sports',
+    streamUrl: '/api/channels/apex-103/live.m3u8',
+    programTitle: 'Sports Kaaro Live: Multi-Sport World Coverage & Analysis',
+    programDescription: 'Live 24/7 international sports stream with tactical analysis and real-time fixture tracking.',
+    nextTitle: 'Sports Kaaro Post-Match Tactical Deconstruction',
+    thumbnail: 'https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=800&q=80',
+    hostOrTeams: 'Sports Kaaro Broadcast Desk',
+  },
+  {
+    channelId: 'apex-104',
+    channelNumber: 104,
+    channelName: 'MOVIES KAARO',
+    callSign: 'MOVIES-KAARO-HD',
+    category: 'Movies & Cinema',
+    logoUrl: '/assets/branding/movies-kaaro-logo.png',
+    contentType: 'podcast',
+    streamUrl: '/api/channels/apex-104/live.m3u8',
+    programTitle: 'Movies Kaaro Cinema Live: Feature Showcase & Premiers',
+    programDescription: 'Continuous cinema, studio premiers, and behind-the-scenes filmmaker live streams.',
+    nextTitle: 'Director Spotlight: Mastering Sound & Color',
+    thumbnail: 'https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?auto=format&fit=crop&w=800&q=80',
+    hostOrTeams: 'Movies Kaaro Cinema Desk',
+  },
+  {
+    channelId: 'apex-105',
+    channelNumber: 105,
+    channelName: 'NEWS KAARO',
+    callSign: 'NEWS-KAARO-HD',
+    category: 'News',
+    logoUrl: '/assets/branding/bookkaaro-icon.png',
+    contentType: 'business',
+    streamUrl: '/api/channels/apex-105/live.m3u8',
+    programTitle: 'Global Headline Desk: Live World & Regional Bulletins',
+    programDescription: '24/7 live breaking news bulletins, financial briefs, and field correspondent reports.',
+    nextTitle: 'Evening NewsHour & Policy Roundtable',
+    thumbnail: 'https://images.unsplash.com/photo-1585829365295-ab7cd400c167?auto=format&fit=crop&w=800&q=80',
+    hostOrTeams: 'News Kaaro Editorial Desk',
+  },
+  {
+    channelId: 'apex-106',
+    channelNumber: 106,
+    channelName: 'KIDS KAARO',
+    callSign: 'KIDS-KAARO-HD',
+    category: 'Kids',
+    logoUrl: '/assets/branding/bookkaaro-icon.png',
+    contentType: 'podcast',
+    streamUrl: '/api/channels/apex-106/live.m3u8',
+    programTitle: 'Family Adventure Hour & Animated Learning',
+    programDescription: 'Safe, family-friendly animated series, science discovery, and weekend classics.',
+    nextTitle: 'Junior Explorers & Storytelling Club',
+    thumbnail: 'https://images.unsplash.com/photo-1513542789411-b6a5d4f31634?auto=format&fit=crop&w=800&q=80',
+    hostOrTeams: 'Kids & Family Studio',
+  },
+  {
+    channelId: 'apex-107',
+    channelNumber: 107,
+    channelName: 'MUSIC KAARO',
+    callSign: 'MUSIC-KAARO-HD',
+    category: 'Music',
+    logoUrl: '/assets/branding/bookkaaro-icon.png',
+    contentType: 'podcast',
+    streamUrl: '/api/channels/apex-107/live.m3u8',
+    programTitle: 'Non-Stop Live Sessions, Acoustic Sets & Top Charts',
+    programDescription: 'Continuous music videos, festival sets, and live studio sessions around the clock.',
+    nextTitle: 'Late Night Unplugged & World Rhythms',
+    thumbnail: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=800&q=80',
+    hostOrTeams: 'Music Kaaro Live Stage',
+  },
+  {
+    channelId: 'apex-108',
+    channelNumber: 108,
+    channelName: 'DOCU KAARO',
+    callSign: 'DOCU-KAARO-HD',
+    category: 'Documentary',
+    logoUrl: '/assets/branding/bookkaaro-icon.png',
+    contentType: 'podcast',
+    streamUrl: '/api/channels/apex-108/live.m3u8',
+    programTitle: 'Earth, Space & Deep Science Expeditions',
+    programDescription: 'In-depth documentaries spanning orbital telemetry, wildlife conservation, and history.',
+    nextTitle: 'Deep Ocean Telemetry & Engineering Wonders',
+    thumbnail: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=800&q=80',
+    hostOrTeams: 'Docu Kaaro Science Unit',
+  },
+  {
+    channelId: 'apex-109',
+    channelNumber: 109,
+    channelName: 'CULTURE KAARO',
+    callSign: 'CULTURE-HD',
+    category: 'Lifestyle',
+    logoUrl: '/assets/branding/bookkaaro-icon.png',
+    contentType: 'podcast',
+    streamUrl: '/api/channels/apex-109/live.m3u8',
+    programTitle: 'Regional Heritage, Cuisine & Live Community Events',
+    programDescription: 'Local culture, culinary journeys, festivals, and regional community broadcasting.',
+    nextTitle: 'City Spotlight & Artisan Stories',
+    thumbnail: 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=800&q=80',
+    hostOrTeams: 'Regional Network Desk',
+  },
+  {
+    channelId: 'apex-110',
+    channelNumber: 110,
+    channelName: 'OPERATOR SHOWCASE',
+    callSign: 'SHOWCASE-HD',
+    category: 'Network Promo',
+    logoUrl: '/assets/branding/bookkaaro-network-logo.png',
+    contentType: 'business',
+    streamUrl: '/api/channels/apex-110/live.m3u8',
+    programTitle: 'Operator Channel Guide, Local Promos & Community Noticeboard',
+    programDescription: 'Customizable operator barker channel for local announcements, VOD trailers, or relay feeds.',
+    nextTitle: '24/7 Local Cable Operator Highlight Reel',
+    thumbnail: 'https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?auto=format&fit=crop&w=800&q=80',
+    hostOrTeams: 'Operator Master Control',
+  },
+];
+
+// Verified CORS-clean HLS (.m3u8) live streams per channel + universal MP4 fallback
 export const SAMPLE_STREAMS = {
-  VOD_HLS_SAMPLE: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
-  LIVE_STREAM_SIMULATION: 'https://www.youtube.com/watch?v=21X5lGlDOfg', // NASA ISS 24/7 Live Earth Stream
-  SPORTS_LIVE: 'https://test-streams.mux.dev/test_001/stream.m3u8', // Adaptive Sports HLS
-  TECH_PODCAST: 'https://www.youtube.com/watch?v=dp8PhLsUcFE', // Bloomberg Global Markets Live
-  BUSINESS_ROUNDTABLE: 'https://www.youtube.com/watch?v=dp8PhLsUcFE', // Bloomberg Business Live
-  AI_KEYNOTE: 'https://www.youtube.com/watch?v=dp8PhLsUcFE', // Bloomberg Tech & AI Live
-  LIVE_SRT_SIMULATION: 'https://test-streams.mux.dev/test_001/stream.m3u8',
-  UNIVERSAL_FALLBACK_MP4: 'https://www.youtube.com/watch?v=21X5lGlDOfg', // NASA ISS Earth Live
-  UNIVERSAL_BACKUP_MP4: 'https://www.youtube.com/watch?v=jfKfPfyJRdk', // Lofi 24/7 Live
-  FOUR_K_UHD_SAMPLE: 'https://www.youtube.com/watch?v=21X5lGlDOfg', // 4K Space Live Stream
+  CH101_BIZ_HLS: '/api/channels/apex-101/live.m3u8',
+  CH102_ENT_HLS: '/api/channels/apex-102/live.m3u8',
+  CH103_SPORTS_HLS: '/api/channels/apex-103/live.m3u8',
+  CH104_MOVIES_HLS: '/api/channels/apex-104/live.m3u8',
+  CH105_NEWS_HLS: '/api/channels/apex-105/live.m3u8',
+  CH106_KIDS_HLS: '/api/channels/apex-106/live.m3u8',
+  CH107_MUSIC_HLS: '/api/channels/apex-107/live.m3u8',
+  CH108_DOCU_HLS: '/api/channels/apex-108/live.m3u8',
+  CH109_CULTURE_HLS: '/api/channels/apex-109/live.m3u8',
+  CH110_SHOWCASE_HLS: '/api/channels/apex-110/live.m3u8',
+  VOD_HLS_SAMPLE: '/api/channels/apex-104/live.m3u8',
+  LIVE_STREAM_SIMULATION: '/api/channels/apex-102/live.m3u8',
+  SPORTS_LIVE: '/api/channels/apex-103/live.m3u8',
+  TECH_PODCAST: '/api/channels/apex-102/live.m3u8',
+  BUSINESS_ROUNDTABLE: '/api/channels/apex-101/live.m3u8',
+  AI_KEYNOTE: '/api/channels/apex-102/live.m3u8',
+  LIVE_SRT_SIMULATION: '/api/channels/apex-103/live.m3u8',
+  UNIVERSAL_FALLBACK_MP4: '/master_broadcast_feed.mp4',
+  MOVIES_LIVE: '/api/channels/apex-104/live.m3u8',
+  UNIVERSAL_BACKUP_MP4: '/master_broadcast_feed.mp4',
+  FOUR_K_UHD_SAMPLE: '/api/channels/apex-104/live.m3u8',
 };
 
-// Generates time-aligned schedule relative to reference timestamp
+// Generates time-aligned schedule for all 10 Own Channels relative to reference timestamp
 export function generateScheduleForNow(baseTime: number = Date.now()): EPGSchedule[] {
-  // Round to nearest 30 min block
   const slotDuration = 30 * 60 * 1000; // 30 minutes
   const currentSlotStart = Math.floor(baseTime / slotDuration) * slotDuration;
+  const dayStr = new Date(baseTime).toISOString().split('T')[0];
 
-  // 1. Channel 101 - Apex Sports & Flagship Live
-  const ch101Programs: BroadcastProgram[] = [
+  // CH 101 BIZ KAARO
+  const bizPrograms: BroadcastProgram[] = [
     {
       id: 'ch101-p1',
-      title: 'Global Sports Center: Matchday Morning',
-      category: 'Sports Analysis',
-      startTime: currentSlotStart - (60 * 60 * 1000),
-      endTime: currentSlotStart - (30 * 60 * 1000),
-      streamUrl: SAMPLE_STREAMS.SPORTS_LIVE,
-      contentType: 'sports',
-      description: 'Morning breakdown of tactical formations, transfer news, and European cup previews.',
-      thumbnail: 'https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=800&q=80',
-      hostOrTeams: 'Marcus Vance & Elena Rostova',
-      durationMinutes: 30,
-      isLive: false,
-    },
-    {
-      id: 'ch101-p2',
-      title: 'Formula Apex: Monaco Grand Prix Qualifying',
-      category: 'Motorsport Live',
-      startTime: currentSlotStart - (30 * 60 * 1000),
-      endTime: currentSlotStart,
-      streamUrl: SAMPLE_STREAMS.SPORTS_LIVE,
-      contentType: 'sports',
-      description: 'High-speed qualifying session through the historic streets of Monte Carlo.',
-      thumbnail: 'https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?auto=format&fit=crop&w=800&q=80',
-      hostOrTeams: 'Apex Racing Telemetry Team',
-      durationMinutes: 30,
-      isLive: false,
-    },
-    {
-      id: 'ch101-p3-current',
-      title: 'UEFA Champions Clash: Inter Milan vs Real Madrid',
-      category: 'Live Sports Ingest',
-      startTime: currentSlotStart,
-      endTime: currentSlotStart + (45 * 60 * 1000),
-      streamUrl: SAMPLE_STREAMS.SPORTS_LIVE,
-      contentType: 'sports',
-      description: 'Quarter-final first leg high-stakes showdown at San Siro with real-time multi-angle playout.',
-      thumbnail: 'https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=800&q=80',
-      hostOrTeams: 'Inter Milan vs Real Madrid',
-      durationMinutes: 45,
-      isLive: true,
-      adCuePoints: [
-        {
-          id: 'cue-sport-1',
-          cueTimeOffsetSeconds: 15,
-          durationSeconds: 15,
-          type: 'mid_roll',
-          title: 'Precision Swiss Chronographs ad spot',
-          advertiser: 'Chronos Engineering',
-          status: 'pending',
-        },
-        {
-          id: 'cue-sport-2',
-          cueTimeOffsetSeconds: 120,
-          durationSeconds: 20,
-          type: 'overlay_lower_third',
-          title: 'High Performance EV Launch',
-          advertiser: 'Veloce Motors',
-          status: 'pending',
-        },
-      ],
-      sportsData: {
-        teams: {
-          home: { name: 'Inter Milan', code: 'INT', logo: '⚽', rank: 'Serie A #1', color: '#005CA9' },
-          away: { name: 'Real Madrid', code: 'RMA', logo: '👑', rank: 'La Liga #1', color: '#EE9A00' },
-        },
-        score: { home: 2, away: 1 },
-        timeElapsed: "74:18",
-        liveStatus: 'live',
-        league: 'UEFA Champions League Quarter-Final',
-        venue: 'San Siro Stadium, Milan (75,817 Attendance)',
-        events: [
-          { id: 'ev-1', minute: "19'", type: 'goal', description: 'Lautaro Martínez header into top right corner', team: 'home' },
-          { id: 'ev-2', minute: "38'", type: 'goal', description: 'Vinícius Jr. electric counter-attack finish', team: 'away' },
-          { id: 'ev-3', minute: "54'", type: 'card', description: 'Tchouaméni tactical foul yellow card', team: 'away' },
-          { id: 'ev-4', minute: "68'", type: 'goal', description: 'Barella volley off deflected corner kick', team: 'home' },
-        ],
-        stats: {
-          possession: [46, 54],
-          shotsOnTarget: [6, 5],
-          totalShots: [14, 12],
-          fouls: [9, 11],
-          passAccuracy: [87, 91],
-        },
-      },
-    },
-    {
-      id: 'ch101-p4-next',
-      title: 'Apex Post-Match Tactical Deconstruction',
-      category: 'Sports Analysis',
-      startTime: currentSlotStart + (45 * 60 * 1000),
-      endTime: currentSlotStart + (75 * 60 * 1000),
-      streamUrl: SAMPLE_STREAMS.SPORTS_LIVE,
-      contentType: 'sports',
-      description: 'Computer-vision telemetry, expected goals (xG) maps, and locker room press briefings.',
-      thumbnail: 'https://images.unsplash.com/photo-1517649763962-0c623266ddc0?auto=format&fit=crop&w=800&q=80',
-      hostOrTeams: 'Coach Roberto & Stat Desk',
-      durationMinutes: 30,
-      isLive: false,
-    },
-    {
-      id: 'ch101-p5',
-      title: 'Courtside Apex: NBA Western Conference Finals',
-      category: 'Basketball Live',
-      startTime: currentSlotStart + (75 * 60 * 1000),
-      endTime: currentSlotStart + (135 * 60 * 1000),
-      streamUrl: SAMPLE_STREAMS.SPORTS_LIVE,
-      contentType: 'sports',
-      description: 'Game 5 tip-off with live courtside audio feeds and advanced shooting charts.',
-      thumbnail: 'https://images.unsplash.com/photo-1546519638-68e109498ffc?auto=format&fit=crop&w=800&q=80',
-      hostOrTeams: 'Warriors vs Nuggets',
-      durationMinutes: 60,
-      isLive: false,
-    },
-  ];
-
-  // 2. Channel 102 - Apex Tech & AI Studio
-  const ch102Programs: BroadcastProgram[] = [
-    {
-      id: 'ch102-p1',
-      title: 'Autonomous Systems & Robotics Dissection',
-      category: 'Deep Tech',
-      startTime: currentSlotStart - (60 * 60 * 1000),
-      endTime: currentSlotStart - (15 * 60 * 1000),
-      streamUrl: SAMPLE_STREAMS.TECH_PODCAST,
-      contentType: 'podcast',
-      description: 'Exploring humanoid actuator mechanics and real-time end-to-end vision-action models.',
-      thumbnail: 'https://images.unsplash.com/photo-1485827404703-89b55fcc595e?auto=format&fit=crop&w=800&q=80',
-      hostOrTeams: 'Dr. Aris Thorne',
-      durationMinutes: 45,
-      isLive: false,
-    },
-    {
-      id: 'ch102-p2-current',
-      title: 'Neural Architecture: Reasoning Engines & Agents',
-      category: 'AI Podcast & Lab',
-      startTime: currentSlotStart - (15 * 60 * 1000),
-      endTime: currentSlotStart + (30 * 60 * 1000),
-      streamUrl: SAMPLE_STREAMS.AI_KEYNOTE,
-      contentType: 'podcast',
-      description: 'A deep architectural masterclass on continuous inference, latency budgets, and agentic tool-use.',
-      thumbnail: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=800&q=80',
-      hostOrTeams: 'Hosted by Sarah Lin with Anthropic & DeepMind Engineers',
-      durationMinutes: 45,
-      isLive: true,
-      podcastNotes: {
-        executiveSummary: 'This session deconstructs the shift from pure autoregressive text tokens to dynamic chain-of-thought routing, speculative decoding on edge devices, and production telemetry.',
-        keyTakeaways: [
-          'Speculative decoding delivers 2.8x speedups on quantized hardware without perceptual quality degradation.',
-          'Stateful agent loops require determinism gates to stop hallucinated recursive call spirals.',
-          'Sub-50ms TTFT (Time to First Token) unlocks conversational latency indistinguishable from human pacing.',
-          'Local vector indices outperform cloud roundtrips for real-time spatial context retrieval.',
-        ],
-        timestamps: [
-          { timestamp: '04:12', topic: 'Latency Bottlenecks in Transformer KV-Cache', summary: 'Why memory bandwidth limits generation speed.' },
-          { timestamp: '14:40', topic: 'Speculative Decoding Architectures', summary: 'Pairing small draft models with heavy verifiers.' },
-          { timestamp: '27:05', topic: 'Tool Calling & Schema Enforcers', summary: 'Strict JSON schema execution guarantees in production.' },
-          { timestamp: '39:50', topic: 'Live Viewer Q&A & Code Benchmarking', summary: 'Evaluating latency under 1000 concurrent WebSocket connections.' },
-        ],
-        downloadFileName: 'Apex_AI_Neural_Architecture_Brief_2026.pdf',
-      },
-    },
-    {
-      id: 'ch102-p3-next',
-      title: 'Silicon Frontiers: Quantum Co-Processors',
-      category: 'Hardware Engineering',
-      startTime: currentSlotStart + (30 * 60 * 1000),
-      endTime: currentSlotStart + (75 * 60 * 1000),
-      streamUrl: SAMPLE_STREAMS.TECH_PODCAST,
-      contentType: 'podcast',
-      description: 'Next-generation room-temperature superconducting qubits and photonic interconnects.',
-      thumbnail: 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=800&q=80',
-      hostOrTeams: 'Prof. David Vance',
-      durationMinutes: 45,
-      isLive: false,
-    },
-  ];
-
-  // 3. Channel 103 - Apex Capital & Global Business
-  const ch103Programs: BroadcastProgram[] = [
-    {
-      id: 'ch103-p1',
       title: 'Asia-Pacific Market Close & Forex Ticker',
       category: 'Global Markets',
-      startTime: currentSlotStart - (45 * 60 * 1000),
+      startTime: currentSlotStart - 45 * 60 * 1000,
       endTime: currentSlotStart,
-      streamUrl: SAMPLE_STREAMS.BUSINESS_ROUNDTABLE,
+      streamUrl: SAMPLE_STREAMS.CH101_BIZ_HLS,
       contentType: 'business',
       description: 'Nikkei 225, Hang Seng, and semiconductor export numbers analyzed by leading quants.',
       thumbnail: 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?auto=format&fit=crop&w=800&q=80',
@@ -222,12 +235,12 @@ export function generateScheduleForNow(baseTime: number = Date.now()): EPGSchedu
       isLive: false,
     },
     {
-      id: 'ch103-p2-current',
+      id: 'ch101-p2-current',
       title: 'Venture Boardroom: Scaling $0M to $100M ARR',
       category: 'How-To Business & Scale',
       startTime: currentSlotStart,
-      endTime: currentSlotStart + (40 * 60 * 1000),
-      streamUrl: SAMPLE_STREAMS.BUSINESS_ROUNDTABLE,
+      endTime: currentSlotStart + 40 * 60 * 1000,
+      streamUrl: SAMPLE_STREAMS.CH101_BIZ_HLS,
       contentType: 'business',
       description: 'Founders and managing partners dissect unit economics, CAC paybacks, and net retention tactics.',
       thumbnail: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&w=800&q=80',
@@ -242,16 +255,16 @@ export function generateScheduleForNow(baseTime: number = Date.now()): EPGSchedu
           { label: 'CAC Payback (Mos)', value: '11.4', change: '-1.8', isPositive: true },
           { label: 'Net Dollar Retention', value: '122%', change: '+1.5%', isPositive: true },
         ],
-        downloadableDeckUrl: '/downloads/Apex_Executive_Boardroom_Q3.pdf',
+        downloadableDeckUrl: '/downloads/BookKaaro_Executive_Boardroom_Q3.pdf',
       },
     },
     {
-      id: 'ch103-p3-next',
+      id: 'ch101-p3-next',
       title: 'Macro Outlook: Fed Yield Curve & Global Liquidity',
       category: 'Macroeconomics',
-      startTime: currentSlotStart + (40 * 60 * 1000),
-      endTime: currentSlotStart + (80 * 60 * 1000),
-      streamUrl: SAMPLE_STREAMS.BUSINESS_ROUNDTABLE,
+      startTime: currentSlotStart + 40 * 60 * 1000,
+      endTime: currentSlotStart + 80 * 60 * 1000,
+      streamUrl: SAMPLE_STREAMS.CH101_BIZ_HLS,
       contentType: 'business',
       description: 'Central bank balance sheet normalization and sovereign bond market dynamics.',
       thumbnail: 'https://images.unsplash.com/photo-1590283603385-17ffb3a7f29f?auto=format&fit=crop&w=800&q=80',
@@ -261,15 +274,148 @@ export function generateScheduleForNow(baseTime: number = Date.now()): EPGSchedu
     },
   ];
 
-  // 4. Channel 104 - Apex Space & Earth Science Live
-  const ch104Programs: BroadcastProgram[] = [
+  // CH 102 ENT KAARO
+  const entPrograms: BroadcastProgram[] = [
+    {
+      id: 'ch102-p1',
+      title: 'Autonomous Systems & Robotics Dissection',
+      category: 'Deep Tech',
+      startTime: currentSlotStart - 60 * 60 * 1000,
+      endTime: currentSlotStart - 15 * 60 * 1000,
+      streamUrl: SAMPLE_STREAMS.CH102_ENT_HLS,
+      contentType: 'podcast',
+      description: 'Exploring humanoid actuator mechanics and real-time end-to-end vision-action models.',
+      thumbnail: 'https://images.unsplash.com/photo-1485827404703-89b55fcc595e?auto=format&fit=crop&w=800&q=80',
+      hostOrTeams: 'Dr. Aris Thorne',
+      durationMinutes: 45,
+      isLive: false,
+    },
+    {
+      id: 'ch102-p2-current',
+      title: 'Neural Architecture: Reasoning Engines & Agents',
+      category: 'AI Podcast & Lab',
+      startTime: currentSlotStart - 15 * 60 * 1000,
+      endTime: currentSlotStart + 30 * 60 * 1000,
+      streamUrl: SAMPLE_STREAMS.CH102_ENT_HLS,
+      contentType: 'podcast',
+      description: 'A deep architectural masterclass on continuous inference, latency budgets, and agentic tool-use.',
+      thumbnail: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=800&q=80',
+      hostOrTeams: 'Hosted by Sarah Lin & Studio Guests',
+      durationMinutes: 45,
+      isLive: true,
+      podcastNotes: {
+        executiveSummary: 'This session deconstructs dynamic chain-of-thought routing, speculative decoding on edge devices, and production telemetry.',
+        keyTakeaways: [
+          'Speculative decoding delivers 2.8x speedups on quantized hardware without perceptual quality degradation.',
+          'Stateful agent loops require determinism gates to stop hallucinated recursive call spirals.',
+          'Sub-50ms TTFT unlocks conversational latency indistinguishable from human pacing.',
+        ],
+        timestamps: [
+          { timestamp: '04:12', topic: 'Latency Bottlenecks in KV-Cache', summary: 'Why memory bandwidth limits speed.' },
+          { timestamp: '14:40', topic: 'Speculative Decoding Architectures', summary: 'Pairing small draft models with heavy verifiers.' },
+        ],
+        downloadFileName: 'Network_AI_Neural_Architecture_Brief_2026.pdf',
+      },
+    },
+    {
+      id: 'ch102-p3-next',
+      title: 'Silicon Frontiers: Quantum Co-Processors',
+      category: 'Hardware Engineering',
+      startTime: currentSlotStart + 30 * 60 * 1000,
+      endTime: currentSlotStart + 75 * 60 * 1000,
+      streamUrl: SAMPLE_STREAMS.CH102_ENT_HLS,
+      contentType: 'podcast',
+      description: 'Next-generation room-temperature superconducting qubits and photonic interconnects.',
+      thumbnail: 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=800&q=80',
+      hostOrTeams: 'Prof. David Vance',
+      durationMinutes: 45,
+      isLive: false,
+    },
+  ];
+
+  // CH 103 SPORTS KAARO
+  const sportsPrograms: BroadcastProgram[] = [
+    {
+      id: 'ch103-p1',
+      title: 'Global Sports Center: Matchday Morning',
+      category: 'Sports Analysis',
+      startTime: currentSlotStart - 60 * 60 * 1000,
+      endTime: currentSlotStart - 30 * 60 * 1000,
+      streamUrl: SAMPLE_STREAMS.CH103_SPORTS_HLS,
+      contentType: 'sports',
+      description: 'Morning breakdown of tactical formations, transfer news, and European cup previews.',
+      thumbnail: 'https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=800&q=80',
+      hostOrTeams: 'Marcus Vance & Elena Rostova',
+      durationMinutes: 30,
+      isLive: false,
+    },
+    {
+      id: 'ch103-p2-current',
+      title: 'Sports Kaaro Live: Multi-Sport World Coverage & Analysis',
+      category: 'Live Sports Ingest',
+      startTime: currentSlotStart,
+      endTime: currentSlotStart + 45 * 60 * 1000,
+      streamUrl: SAMPLE_STREAMS.CH103_SPORTS_HLS,
+      contentType: 'sports',
+      description: 'Live 24/7 international sports stream with tactical analysis and real-time fixture tracking.',
+      thumbnail: 'https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=800&q=80',
+      hostOrTeams: 'Sports Kaaro Broadcast Desk',
+      durationMinutes: 45,
+      isLive: true,
+      adCuePoints: [
+        {
+          id: 'cue-sport-1',
+          cueTimeOffsetSeconds: 15,
+          durationSeconds: 15,
+          type: 'mid_roll',
+          title: 'Chronos Geneve: Precision Swiss Chronographs',
+          advertiser: 'Chronos Engineering',
+          adCreativeUrl: '/ads/ad_chronos_swiss.mp4',
+          thumbnailUrl: '/ads/ad_chronos_swiss.png',
+          callToActionUrl: 'https://chronos-watches.example.com',
+          callToActionText: 'View Collection',
+          status: 'pending',
+        },
+        {
+          id: 'cue-sport-2',
+          cueTimeOffsetSeconds: 120,
+          durationSeconds: 15,
+          type: 'overlay_lower_third',
+          title: 'Formula EV Pro: 0 to 100 in 1.8s',
+          advertiser: 'Book Kaaro Motors',
+          adCreativeUrl: '/ads/ad_apex_motors.mp4',
+          thumbnailUrl: '/ads/ad_apex_motors.png',
+          callToActionUrl: 'https://apex-racing.example.com',
+          callToActionText: 'Configure Track Edition',
+          status: 'pending',
+        },
+      ],
+    },
+    {
+      id: 'ch103-p3-next',
+      title: 'Sports Kaaro Post-Match Tactical Deconstruction',
+      category: 'Sports Analysis',
+      startTime: currentSlotStart + 45 * 60 * 1000,
+      endTime: currentSlotStart + 75 * 60 * 1000,
+      streamUrl: SAMPLE_STREAMS.CH103_SPORTS_HLS,
+      contentType: 'sports',
+      description: 'Computer-vision telemetry, expected goals (xG) maps, and locker room press briefings.',
+      thumbnail: 'https://images.unsplash.com/photo-1517649763962-0c623266ddc0?auto=format&fit=crop&w=800&q=80',
+      hostOrTeams: 'Coach Roberto & Stat Desk',
+      durationMinutes: 30,
+      isLive: false,
+    },
+  ];
+
+  // CH 104 MOVIES KAARO
+  const moviesPrograms: BroadcastProgram[] = [
     {
       id: 'ch104-p1',
       title: 'Deep Space Frontiers: James Webb Deep Field Telemetry',
       category: 'Space Science',
-      startTime: currentSlotStart - (45 * 60 * 1000),
+      startTime: currentSlotStart - 45 * 60 * 1000,
       endTime: currentSlotStart,
-      streamUrl: SAMPLE_STREAMS.UNIVERSAL_FALLBACK_MP4,
+      streamUrl: SAMPLE_STREAMS.CH104_MOVIES_HLS,
       contentType: 'podcast',
       description: 'Infrared spectroscopy and galactic genesis data decoded live by astrophysics teams.',
       thumbnail: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=800&q=80',
@@ -279,124 +425,130 @@ export function generateScheduleForNow(baseTime: number = Date.now()): EPGSchedu
     },
     {
       id: 'ch104-p2-current',
-      title: 'Apex Orbit Live: ISS High-Definition Views & Telemetry',
-      category: 'Live Space Telemetry',
+      title: 'Movies Kaaro Cinema Live: Feature Showcase & Network Premiers',
+      category: 'Movies & Cinema',
       startTime: currentSlotStart,
-      endTime: currentSlotStart + (45 * 60 * 1000),
-      streamUrl: SAMPLE_STREAMS.UNIVERSAL_FALLBACK_MP4,
+      endTime: currentSlotStart + 45 * 60 * 1000,
+      streamUrl: SAMPLE_STREAMS.CH104_MOVIES_HLS,
       contentType: 'podcast',
-      description: 'Real-time external camera feeds from the International Space Station orbiting at 27,600 km/h.',
+      description: 'Continuous cinema, studio premiers, and behind-the-scenes filmmaker live streams.',
       thumbnail: 'https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?auto=format&fit=crop&w=800&q=80',
-      hostOrTeams: 'Orbital Telemetry Stream & Flight Control',
+      hostOrTeams: 'Book Kaaro Cinema Desk',
       durationMinutes: 45,
       isLive: true,
-      podcastNotes: {
-        executiveSummary: 'Continuous 24/7 earth observation stream with live velocity, altitude, and orbital telemetry data.',
-        keyTakeaways: [
-          'Orbital speed maintained at 7.66 km/second across 92-minute equatorial laps.',
-          'Atmospheric airglow and auroral oval telemetry monitored in real-time.',
-          'Direct Ku-band high-gain antenna relay linked to ground tracking stations.',
-        ],
-        timestamps: [
-          { timestamp: '00:00', topic: 'Live Orbital Pass Over Terminator Line', summary: 'Day/night transition observation.' },
-          { timestamp: '15:20', topic: 'Telemetry Teleconference', summary: 'Solar panel array orientation adjustments.' },
-        ],
-        downloadFileName: 'Apex_Space_Orbital_Briefing.pdf',
-      },
     },
     {
       id: 'ch104-p3-next',
-      title: 'Solar Dynamics Observatory: Magnetosphere Solar Flare Alert',
-      category: 'Space Weather',
-      startTime: currentSlotStart + (45 * 60 * 1000),
-      endTime: currentSlotStart + (90 * 60 * 1000),
-      streamUrl: SAMPLE_STREAMS.UNIVERSAL_FALLBACK_MP4,
+      title: 'Director Spotlight: Mastering Sound & Color',
+      category: 'Cinema Craft',
+      startTime: currentSlotStart + 45 * 60 * 1000,
+      endTime: currentSlotStart + 90 * 60 * 1000,
+      streamUrl: SAMPLE_STREAMS.CH104_MOVIES_HLS,
       contentType: 'podcast',
-      description: 'Extreme ultraviolet coronal mass ejection analysis and geomagnetism forecasting.',
+      description: 'Cinematography, HDR mastering, and Dolby mixing session.',
       thumbnail: 'https://images.unsplash.com/photo-1506703719100-a0f3a48c0f86?auto=format&fit=crop&w=800&q=80',
-      hostOrTeams: 'Heliophysics Mission Directorate',
+      hostOrTeams: 'Movies Kaaro Studio',
       durationMinutes: 45,
       isLive: false,
     },
   ];
 
-  return [
-    {
-      channelId: 'apex-101',
-      channelName: 'Apex 1 Flagship Sports & News',
-      channelNumber: 101,
-      callSign: 'APEX-LIVE-HD',
-      resolution: '1080p60 HDR',
-      programs: ch101Programs,
-      day: new Date(baseTime).toISOString().split('T')[0],
-    },
-    {
-      channelId: 'apex-102',
-      channelName: 'Apex 2 AI & Deep Tech Studio',
-      channelNumber: 102,
-      callSign: 'APEX-TECH-4K',
-      resolution: '4K UltraHD',
-      programs: ch102Programs,
-      day: new Date(baseTime).toISOString().split('T')[0],
-    },
-    {
-      channelId: 'apex-103',
-      channelName: 'Apex 3 Global Business & Capital',
-      channelNumber: 103,
-      callSign: 'APEX-BIZ-HD',
-      resolution: '1080p60',
-      programs: ch103Programs,
-      day: new Date(baseTime).toISOString().split('T')[0],
-    },
-    {
-      channelId: 'apex-104',
-      channelName: 'Apex 4 Space & Earth Science Live',
-      channelNumber: 104,
-      callSign: 'APEX-SPACE-HD',
-      resolution: '1080p60 HDR',
-      programs: ch104Programs,
-      day: new Date(baseTime).toISOString().split('T')[0],
-    },
-  ];
+  const customProgramMap: Record<string, BroadcastProgram[]> = {
+    'apex-101': bizPrograms,
+    'apex-102': entPrograms,
+    'apex-103': sportsPrograms,
+    'apex-104': moviesPrograms,
+  };
+
+  return OWN_CHANNELS_CATALOG.map((tpl) => {
+    const programs: BroadcastProgram[] = customProgramMap[tpl.channelId] || [
+      {
+        id: `${tpl.channelId}-prev`,
+        title: `${tpl.channelName}: Earlier Edition`,
+        category: tpl.category,
+        startTime: currentSlotStart - 45 * 60 * 1000,
+        endTime: currentSlotStart,
+        streamUrl: tpl.streamUrl,
+        contentType: tpl.contentType,
+        description: tpl.programDescription,
+        thumbnail: tpl.thumbnail,
+        hostOrTeams: tpl.hostOrTeams,
+        durationMinutes: 45,
+        isLive: false,
+      },
+      {
+        id: `${tpl.channelId}-live`,
+        title: tpl.programTitle,
+        category: tpl.category,
+        startTime: currentSlotStart,
+        endTime: currentSlotStart + 60 * 60 * 1000,
+        streamUrl: tpl.streamUrl,
+        contentType: tpl.contentType,
+        description: tpl.programDescription,
+        thumbnail: tpl.thumbnail,
+        hostOrTeams: tpl.hostOrTeams,
+        durationMinutes: 60,
+        isLive: true,
+      },
+      {
+        id: `${tpl.channelId}-next`,
+        title: tpl.nextTitle,
+        category: tpl.category,
+        startTime: currentSlotStart + 60 * 60 * 1000,
+        endTime: currentSlotStart + 120 * 60 * 1000,
+        streamUrl: tpl.streamUrl,
+        contentType: tpl.contentType,
+        description: tpl.programDescription,
+        thumbnail: tpl.thumbnail,
+        hostOrTeams: tpl.hostOrTeams,
+        durationMinutes: 60,
+        isLive: false,
+      },
+    ];
+
+    return {
+      channelId: tpl.channelId,
+      channelName: tpl.channelName,
+      channelNumber: tpl.channelNumber,
+      callSign: tpl.callSign,
+      resolution: '1080p60 HD',
+      category: tpl.category,
+      logoUrl: tpl.logoUrl,
+      programs,
+      day: dayStr,
+    };
+  });
 }
 
-// Live lower-third ticker items strictly compliant with tv-channel-manager guidelines:
-// - Headlines < 120 characters
-// - Explicit directional indicators (TSLA +3.2% ▲, BTC -1.1% ▼)
-// - Sports formatted as HOME vs AWAY with live minute tracking (74')
 export const MOCK_TICKER_ITEMS: TickerItem[] = [
   { id: 't-1', category: 'MARKETS', headline: 'TSLA +3.2% ▲ · BTC -1.1% ▼ · NVDA +2.4% ▲ · AAPL -0.4% ▼ · S&P 500 +0.8% ▲', isPositive: true },
-  { id: 't-2', category: 'SPORTS', headline: 'Inter Milan vs Real Madrid (74\') · 2-1 live at San Siro · Barella volley winner' },
-  { id: 't-3', category: 'TECH', headline: 'Reasoning models achieve 94.2% ARC-AGI score with sub-100ms Time-to-First-Token' },
+  { id: 't-2', category: 'SPORTS', headline: 'Live Sports Hub: International football, motorsports, tennis & combat sports streams in HD' },
+  { id: 't-3', category: 'TECH', headline: 'Next-gen streaming architecture achieves sub-second cutover and adaptive multi-bitrate playback' },
   { id: 't-4', category: 'MARKETS', headline: 'ETH +1.8% ▲ · GOLD +0.6% ▲ · BRENT +0.4% ▲ · 10Y-YIELD -0.04% ▼ · MSFT +0.9% ▲', isPositive: true },
-  { id: 't-5', category: 'SPORTS', headline: 'Warriors vs Nuggets (4Q 03:12) · 108-104 · Western Conference Finals Game 5' },
-  { id: 't-6', category: 'BREAKING', headline: 'Apex Network upgrades live playout to SRT ingest at 60fps with sub-second glass-to-glass latency' },
-  { id: 't-7', category: 'TECH', headline: 'Next-gen optical co-processors achieve 10Tbps bandwidth with 40% reduced wattage' },
+  { id: 't-5', category: 'BREAKING', headline: 'Select video quality anytime using the HD Quality selector or CH +/- remote controls' },
+  { id: 't-6', category: 'BREAKING', headline: '10 Operator Own Channels (CH 101–110) live alongside 470+ curated global digital TV channels' },
 ];
 
-// Initial simulated chat messages for podcast feeds
 export const INITIAL_CHAT_MESSAGES: ChatMessage[] = [
-  { id: 'm-1', sender: 'Elena_V', role: 'moderator', text: 'Welcome to Apex Live. Drop your questions for our AI systems panel in chat!', timestamp: '14:02' },
+  { id: 'm-1', sender: 'Elena_V', role: 'moderator', text: 'Welcome to Live Broadcast TV. Drop your questions for our panel in chat!', timestamp: '14:02' },
   { id: 'm-2', sender: 'DevAlex99', role: 'viewer', text: 'Are the speculative decoding draft weights hosted on-device or streamed via RPC?', timestamp: '14:04' },
   { id: 'm-3', sender: 'Dr_Thorne', role: 'analyst', text: 'On-device! They take under 400MB VRAM and run parallel tensor cores.', timestamp: '14:05' },
-  { id: 'm-4', sender: 'QuantumSaaS', role: 'viewer', text: 'The latency numbers Sarah Lin showed are wild. Under 40ms TTFT in production.', timestamp: '14:08' },
-  { id: 'm-5', sender: 'BroadcastBot', role: 'moderator', text: 'Live slide deck and PDF notes are available for download in the sidebar!', timestamp: '14:10' },
+  { id: 'm-4', sender: 'QuantumSaaS', role: 'viewer', text: 'Latency under 40ms across edge nodes is impressive.', timestamp: '14:08' },
+  { id: 'm-5', sender: 'BroadcastBot', role: 'moderator', text: 'Program guides and live schedule details are available anytime in the sidebar.', timestamp: '14:10' },
 ];
 
-// Initial interactive poll
 export const INITIAL_POLL_DATA: PollData = {
   id: 'poll-ai-01',
-  question: 'What is your primary architectural bottleneck when serving LLMs at scale?',
+  question: 'Which channel genre do you watch most on live internet cable?',
   options: [
-    { id: 'opt-1', text: 'Memory bandwidth (KV Cache footprint)', votes: 142 },
-    { id: 'opt-2', text: 'Time to First Token (TTFT) latency', votes: 198 },
-    { id: 'opt-3', text: 'Compute cost / GPU allocation queue', votes: 89 },
-    { id: 'opt-4', text: 'Tool-calling reliability & error loops', votes: 115 },
+    { id: 'opt-1', text: 'Live Sports & Highlights', votes: 198 },
+    { id: 'opt-2', text: 'Breaking News & Business', votes: 142 },
+    { id: 'opt-3', text: 'Movies & Cinema Showcase', votes: 115 },
+    { id: 'opt-4', text: 'Music, Kids & Documentaries', votes: 89 },
   ],
   totalVotes: 544,
 };
 
-// VOD Library categorized catalog
 export const MOCK_VOD_CATALOG: BroadcastProgram[] = [
   {
     id: 'vod-4k',
@@ -406,9 +558,9 @@ export const MOCK_VOD_CATALOG: BroadcastProgram[] = [
     endTime: 0,
     streamUrl: SAMPLE_STREAMS.FOUR_K_UHD_SAMPLE,
     contentType: 'podcast',
-    description: 'Reference 4K UHD Master video encoded in native H.264/AAC for ultra high resolution testing, smooth keyframe scrubbing, and bandwidth benchmarking.',
+    description: 'Reference 4K UHD Master video encoded in native H.264/AAC for ultra high resolution testing and bandwidth benchmarking.',
     thumbnail: 'https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?auto=format&fit=crop&w=800&q=80',
-    hostOrTeams: 'Blender Open Movie / Apex 4K Lab',
+    hostOrTeams: 'Blender Open Movie / 4K Mastering Lab',
     durationMinutes: 12,
     tags: ['4K UHD', '2160p', 'HDR', 'Benchmark'],
   },
@@ -420,9 +572,9 @@ export const MOCK_VOD_CATALOG: BroadcastProgram[] = [
     endTime: 0,
     streamUrl: SAMPLE_STREAMS.AI_KEYNOTE,
     contentType: 'podcast',
-    description: 'An investigative breakdown on modern datacenters, liquid cooling architecture, and energy grids powering next-gen reasoning models.',
+    description: 'An investigative breakdown on modern datacenters, liquid cooling architecture, and energy grids.',
     thumbnail: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=800&q=80',
-    hostOrTeams: 'Hosted by Sarah Lin & Top Systems Architects',
+    hostOrTeams: 'Hosted by Sarah Lin & Systems Architects',
     durationMinutes: 48,
     tags: ['AI', 'Data Centers', 'Hardware'],
   },
@@ -434,7 +586,7 @@ export const MOCK_VOD_CATALOG: BroadcastProgram[] = [
     endTime: 0,
     streamUrl: SAMPLE_STREAMS.SPORTS_LIVE,
     contentType: 'sports',
-    description: 'Full 90-minute tactical clash with real-time stats overlay, sideline pitch microphones, and 4K HDR master feed.',
+    description: 'Full 90-minute tactical clash with real-time stats overlay and 4K HDR master feed.',
     thumbnail: 'https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=800&q=80',
     hostOrTeams: 'Inter Milan vs Bayern Munich',
     durationMinutes: 98,
@@ -448,7 +600,7 @@ export const MOCK_VOD_CATALOG: BroadcastProgram[] = [
     endTime: 0,
     streamUrl: SAMPLE_STREAMS.BUSINESS_ROUNDTABLE,
     contentType: 'business',
-    description: 'B2B enterprise founders explain account-based marketing, enterprise multi-year contracts, and gross margin optimization.',
+    description: 'B2B enterprise founders explain account-based marketing, multi-year contracts, and gross margin optimization.',
     thumbnail: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&w=800&q=80',
     hostOrTeams: 'Rachel Sterling & VC Partners',
     durationMinutes: 42,
@@ -462,7 +614,7 @@ export const MOCK_VOD_CATALOG: BroadcastProgram[] = [
     endTime: 0,
     streamUrl: SAMPLE_STREAMS.TECH_PODCAST,
     contentType: 'podcast',
-    description: 'Audio streaming pipeline breakdown using WebRTC, opus audio framing, and streaming speech-to-speech models.',
+    description: 'Audio streaming pipeline breakdown using WebRTC, opus audio framing, and streaming speech models.',
     thumbnail: 'https://images.unsplash.com/photo-1590602847861-f357a9332bbc?auto=format&fit=crop&w=800&q=80',
     hostOrTeams: 'Alex Chen & WebRTC Core Contributors',
     durationMinutes: 36,
@@ -478,22 +630,8 @@ export const MOCK_VOD_CATALOG: BroadcastProgram[] = [
     contentType: 'sports',
     description: 'Engineers decode 2.1-second wheel changes, wind-tunnel vortex generation, and tire degradation curves.',
     thumbnail: 'https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?auto=format&fit=crop&w=800&q=80',
-    hostOrTeams: 'Apex Telemetry Lab',
+    hostOrTeams: 'Sports Kaaro Telemetry Lab',
     durationMinutes: 29,
     tags: ['Motorsport', 'Telemetry', 'Aerodynamics'],
-  },
-  {
-    id: 'vod-6',
-    title: 'M&A and Tech Valuations in High-Interest Rate Climates',
-    category: 'Business',
-    startTime: 0,
-    endTime: 0,
-    streamUrl: SAMPLE_STREAMS.BUSINESS_ROUNDTABLE,
-    contentType: 'business',
-    description: 'Wall Street investment bankers discuss discounted cash flow multiples, debt recapitalization, and buyouts.',
-    thumbnail: 'https://images.unsplash.com/photo-1590283603385-17ffb3a7f29f?auto=format&fit=crop&w=800&q=80',
-    hostOrTeams: 'Apex Capital Review',
-    durationMinutes: 52,
-    tags: ['Finance', 'M&A', 'Macro'],
   },
 ];

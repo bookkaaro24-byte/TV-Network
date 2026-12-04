@@ -25,12 +25,22 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { switcherWebSocket, SwitcherStatus } from '../services/switcherWebSocketService';
+import { useBroadcast } from '../context/BroadcastContext';
 
 export const StudioWebSocketPanel: React.FC = () => {
+  const {
+    switcherBus,
+    setSwitcherTransition,
+    cutSwitcher,
+    autoTransitionSwitcher,
+    activeChannel,
+  } = useBroadcast();
+
   const [status, setStatus] = useState<SwitcherStatus>(switcherWebSocket.getStatus());
   const [serverUrl, setServerUrl] = useState<string>('ws://localhost:4455');
   const [password, setPassword] = useState<string>('');
-  const [transitionDuration, setTransitionDuration] = useState<number>(300);
+
+  const transitionDuration = switcherBus.transitionDurationMs || status.transitionDurationMs || 300;
 
   useEffect(() => {
     const unsubscribe = switcherWebSocket.subscribe((newStatus) => {
@@ -57,31 +67,23 @@ export const StudioWebSocketPanel: React.FC = () => {
               <Layers className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-sm font-bold text-white flex items-center gap-2">
+              <h4 className="text-sm font-bold text-white flex flex-wrap items-center gap-2">
                 <span>Studio Switcher WebSocket Remote</span>
-                <span
-                  className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold border ${
-                    status.connected
-                      ? 'bg-emerald-950/80 text-emerald-300 border-emerald-700/80'
-                      : status.connecting
-                      ? 'bg-amber-950/80 text-amber-300 border-amber-700/80'
-                      : 'bg-slate-900 text-slate-400 border-slate-800'
-                  }`}
-                >
-                  {status.connected ? '● CONNECTED' : status.connecting ? '○ CONNECTING...' : '○ STANDBY'}
+                <span className="text-[11px] font-mono text-slate-400">
+                  · {status.connected ? 'WebSocket Connected' : status.connecting ? 'Connecting' : 'Local Sync Ready'}
                 </span>
               </h4>
               <p className="text-xs text-slate-400">
-                Bidirectional WebSocket remote for external vision mixers, scene composition, and studio tally.
+                Synced with Main Switcher, MultiView Wall, TV PGM (CH {activeChannel.channelNumber}), and YouTube Output.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleConnectToggle}
-              className={`px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition-all shadow ${
+              className={`px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition-all shadow whitespace-nowrap shrink-0 ${
                 status.connected
                   ? 'bg-red-950/80 hover:bg-red-900 text-red-300 border border-red-800'
                   : 'bg-purple-600 hover:bg-purple-500 text-white'
@@ -131,33 +133,27 @@ export const StudioWebSocketPanel: React.FC = () => {
         {/* Preview (Green Tally) */}
         <div className="p-4 rounded-2xl bg-slate-950 border-2 border-emerald-500/70 shadow-xl space-y-3 relative overflow-hidden">
           <div className="flex items-center justify-between pb-2 border-b border-emerald-950">
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-emerald-400 animate-pulse" />
-              <h5 className="text-xs font-black uppercase tracking-wider text-emerald-400 font-mono">
-                PREVIEW BUS (NEXT UP)
-              </h5>
-            </div>
-            <span className="text-[10px] font-mono bg-emerald-950 text-emerald-300 px-2 py-0.5 rounded font-bold border border-emerald-800">
-              PVW TALLY
+            <h5 className="text-xs font-black uppercase tracking-wider text-emerald-400 font-mono">
+              PREVIEW BUS (NEXT UP)
+            </h5>
+            <span className="text-[10px] font-mono text-emerald-300 font-bold">
+              PVW TALLY · SLOT {switcherBus.multiviewPreviewSlotId.replace('src-', '').toUpperCase()}
             </span>
           </div>
           <div className="text-lg font-black text-white truncate">{status.currentPreviewScene}</div>
           <p className="text-[11px] text-slate-400">
-            Cued source ready for transmission transition on master broadcast line.
+            Cued source ready for transmission transition across all studio switchers.
           </p>
         </div>
 
         {/* Program (Red Tally) */}
         <div className="p-4 rounded-2xl bg-slate-950 border-2 border-red-500/80 shadow-xl space-y-3 relative overflow-hidden">
           <div className="flex items-center justify-between pb-2 border-b border-red-950">
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-red-500 animate-ping" />
-              <h5 className="text-xs font-black uppercase tracking-wider text-red-400 font-mono">
-                PROGRAM BUS (ON AIR)
-              </h5>
-            </div>
-            <span className="text-[10px] font-mono bg-red-950 text-red-300 px-2 py-0.5 rounded font-bold border border-red-800">
-              ON-AIR LIVE
+            <h5 className="text-xs font-black uppercase tracking-wider text-red-400 font-mono">
+              PROGRAM BUS (ON AIR)
+            </h5>
+            <span className="text-[10px] font-mono text-red-300 font-bold">
+              ON AIR · CH {activeChannel.channelNumber}
             </span>
           </div>
           <div className="text-lg font-black text-white truncate">{status.currentProgramScene}</div>
@@ -169,14 +165,26 @@ export const StudioWebSocketPanel: React.FC = () => {
 
       {/* Transition Controls & Transport Strip */}
       <div className="p-5 rounded-2xl bg-slate-950 border border-slate-800 space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
           <span className="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-2">
             <Scissors className="w-4 h-4 text-purple-400" />
             <span>Master Vision Transitions &amp; Transport</span>
           </span>
           <div className="flex items-center gap-2 text-xs font-mono text-slate-400">
             <span>TRANSITION:</span>
-            <span className="text-white font-bold">{transitionDuration}ms</span>
+            <select
+              value={transitionDuration}
+              onChange={(e) => {
+                const dur = Number(e.target.value) || 300;
+                setSwitcherTransition(switcherBus.transitionType, dur);
+              }}
+              className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-white font-bold tabular-nums focus:outline-none focus:border-purple-500"
+            >
+              <option value={150}>150ms Fast</option>
+              <option value={300}>300ms Standard</option>
+              <option value={500}>500ms Smooth</option>
+              <option value={1000}>1000ms Dissolve</option>
+            </select>
           </div>
         </div>
 
@@ -184,34 +192,45 @@ export const StudioWebSocketPanel: React.FC = () => {
           {/* CUT (Instant) */}
           <button
             type="button"
-            onClick={() => switcherWebSocket.cutTransition()}
-            className="p-3.5 bg-red-600 hover:bg-red-500 active:scale-95 text-white rounded-xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-lg shadow-red-600/30"
+            onClick={() => {
+              if (status.connected) switcherWebSocket.cutTransition();
+              else cutSwitcher('websocket');
+            }}
+            className="p-3.5 bg-red-600 hover:bg-red-500 active:scale-95 text-white rounded-xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-lg shadow-red-600/30 whitespace-nowrap"
           >
-            <Scissors className="w-4 h-4" />
+            <Scissors className="w-4 h-4 shrink-0" />
             <span>CUT (Hard Switch)</span>
           </button>
 
           {/* AUTO / DISSOLVE */}
           <button
             type="button"
-            onClick={() => switcherWebSocket.cutTransition()}
-            className="p-3.5 bg-purple-600 hover:bg-purple-500 active:scale-95 text-white rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-lg shadow-purple-600/30"
+            onClick={() => {
+              if (status.connected) switcherWebSocket.autoTransition(transitionDuration);
+              else autoTransitionSwitcher(transitionDuration, 'websocket');
+            }}
+            disabled={switcherBus.isTransitioning}
+            className="p-3.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-60 active:scale-95 text-white rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-lg shadow-purple-600/30 whitespace-nowrap tabular-nums"
           >
-            <ArrowRightLeft className="w-4 h-4" />
-            <span>AUTO ({transitionDuration}ms)</span>
+            <ArrowRightLeft className="w-4 h-4 shrink-0" />
+            <span>
+              {switcherBus.isTransitioning
+                ? `MIX ${Math.round(switcherBus.tbarProgress * 100)}%`
+                : `AUTO (${transitionDuration}ms)`}
+            </span>
           </button>
 
           {/* Remote Stream Trigger */}
           <button
             type="button"
             onClick={() => switcherWebSocket.toggleStreaming()}
-            className={`p-3.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all ${
+            className={`p-3.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
               status.streaming
                 ? 'bg-red-950 text-red-300 border border-red-700'
-                : 'bg-slate-900 hover:bg-slate-850 text-slate-200 border border-slate-800'
+                : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800'
             }`}
           >
-            <Radio className={`w-4 h-4 ${status.streaming ? 'animate-pulse text-red-500' : ''}`} />
+            <Radio className={`w-4 h-4 shrink-0 ${status.streaming ? 'text-red-500' : ''}`} />
             <span>{status.streaming ? 'Stop Remote Stream' : 'Start Remote Stream'}</span>
           </button>
 
@@ -219,13 +238,13 @@ export const StudioWebSocketPanel: React.FC = () => {
           <button
             type="button"
             onClick={() => switcherWebSocket.toggleRecording()}
-            className={`p-3.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all ${
+            className={`p-3.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
               status.recording
                 ? 'bg-amber-950 text-amber-300 border border-amber-700'
-                : 'bg-slate-900 hover:bg-slate-850 text-slate-200 border border-slate-800'
+                : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800'
             }`}
           >
-            <Square className={`w-3.5 h-3.5 ${status.recording ? 'fill-amber-400 text-amber-400' : ''}`} />
+            <Square className={`w-3.5 h-3.5 shrink-0 ${status.recording ? 'fill-amber-400 text-amber-400' : ''}`} />
             <span>{status.recording ? 'Stop Recording' : 'Start Recording'}</span>
           </button>
         </div>
@@ -237,7 +256,7 @@ export const StudioWebSocketPanel: React.FC = () => {
           <span className="text-xs font-bold uppercase tracking-wider text-white">
             Vision Mixer Scene Matrix (Click to Cue Preview or Cut to Program)
           </span>
-          <span className="text-[11px] font-mono text-slate-400">
+          <span className="text-[11px] font-mono text-slate-400 tabular-nums">
             {status.scenes.length} Studio Scenes Available
           </span>
         </div>

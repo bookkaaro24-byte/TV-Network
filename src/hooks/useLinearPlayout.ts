@@ -56,6 +56,7 @@ export interface LinearPlayoutResult {
   adTimeRemainingSeconds: number;
   skipAdBreak: () => void;
   triggerManualAdBreak: (durationSeconds?: number, customMarker?: Partial<AdInsertionMarker>) => void;
+  syncExternalAdBreak: (marker: AdInsertionMarker | null, remainingSeconds?: number) => void;
 
   // Stream Health & Timeout Recovery
   streamHealth: 'optimal' | 'buffering' | 'recovering' | 'error';
@@ -73,6 +74,7 @@ export interface LinearPlayoutResult {
   reportBufferStall: (stalled: boolean) => void;
   reportBitrateChange: (bitrateKbps: number) => void;
   reportPlaybackTick: (currentTimeSec: number) => void;
+  reportStreamError: (errorMsg: string | null) => void;
 }
 
 export function useLinearPlayout({
@@ -97,11 +99,18 @@ export function useLinearPlayout({
     status: 'idle',
   });
 
-  // Automatically disengage hot-switch whenever tuning to a different channel
+  // Automatically disengage hot-switch & reset active channel error state whenever tuning to a different channel
   const prevChannelIdRef = useRef<string>(channelSchedule?.channelId);
   useEffect(() => {
     if (prevChannelIdRef.current && prevChannelIdRef.current !== channelSchedule?.channelId) {
       prevChannelIdRef.current = channelSchedule?.channelId;
+      if (timeoutWatchdogRef.current) {
+        clearTimeout(timeoutWatchdogRef.current);
+        timeoutWatchdogRef.current = null;
+      }
+      setStreamHealth('optimal');
+      setStreamError(null);
+      setRetryCount(0);
       setHotSwitch({
         isActive: false,
         sourceType: 'scheduled_vod',
@@ -165,8 +174,8 @@ export function useLinearPlayout({
       return { currentProgram: null, nextProgram: null };
     }
 
-    // Direct priority for assigned live broadcast programs
-    if (progs[0]?.isLive) {
+    // Direct priority for assigned live broadcast programs while within active schedule window
+    if (progs[0]?.isLive && (!progs[0].endTime || systemTime < progs[0].endTime)) {
       return {
         currentProgram: progs[0],
         nextProgram: progs[1] || null,
@@ -221,23 +230,25 @@ export function useLinearPlayout({
       prevProgramIdRef.current = currentProgram.id;
       // Reset ad cues for new program
       firedCueIdsRef.current.clear();
-      dispatchEvent('PROGRAM_STARTED', `On Air: "${currentProgram.title}" [${currentProgram.contentType.toUpperCase()}]`, {
+      const safeTitle = currentProgram.title || 'Live Broadcast';
+      const safeTypeLabel = String(currentProgram.contentType || currentProgram.category || 'LIVE').toUpperCase();
+      dispatchEvent('PROGRAM_STARTED', `On Air: "${safeTitle}" [${safeTypeLabel}]`, {
         programId: currentProgram.id,
         durationMinutes: currentProgram.durationMinutes,
       });
     }
   }, [currentProgram, dispatchEvent]);
 
-  // Clock Ticker (runs every 1000ms * timeAcceleration)
+  // Clock Ticker (runs every 5000ms * timeAcceleration to avoid re-rendering 966-channel views every second)
   useEffect(() => {
     const interval = setInterval(() => {
-      setSystemTime((prev) => prev + (1000 * timeAcceleration));
+      setSystemTime((prev) => prev + 5000 * timeAcceleration);
       lastHeartbeatRef.current = Date.now();
 
       // Accumulate engagement time when playing
       if (isPlaying) {
         setAnalytics((prev) => {
-          const totalSec = prev.totalWatchTimeSeconds + 1;
+          const totalSec = prev.totalWatchTimeSeconds + 5;
           return {
             ...prev,
             totalWatchTimeSeconds: totalSec,
@@ -245,7 +256,7 @@ export function useLinearPlayout({
           };
         });
       }
-    }, 1000);
+    }, 5000);
 
     return () => clearInterval(interval);
   }, [isPlaying, timeAcceleration]);
@@ -301,7 +312,18 @@ export function useLinearPlayout({
         elapsedSeconds <= marker.cueTimeOffsetSeconds + 5
       ) {
         firedCueIdsRef.current.add(marker.id);
-        setActiveAdBreak(marker);
+        const safeUrl =
+          marker.adCreativeUrl &&
+          marker.adCreativeUrl !== '/master_broadcast_feed.mp4' &&
+          !marker.adCreativeUrl.includes('commondatastorage.googleapis.com/gtv-videos-bucket/sample')
+            ? marker.adCreativeUrl
+            : '/ads/ad_google_cloud.mp4';
+        setActiveAdBreak({
+          ...marker,
+          adCreativeUrl: safeUrl,
+          thumbnailUrl: marker.thumbnailUrl || '/ads/ad_google_cloud.png',
+          startedAt: Date.now(),
+        });
         setAdTimeRemainingSeconds(marker.durationSeconds);
         setAnalytics((prev) => ({ ...prev, adImpressions: prev.adImpressions + 1 }));
         dispatchEvent('AD_BREAK_START', `SCTE-35 Marker: Triggered "${marker.title}" (${marker.durationSeconds}s)`, {
@@ -383,10 +405,20 @@ export function useLinearPlayout({
       type: customMarker?.type || 'mid_roll',
       title: customMarker?.title || 'Google Cloud AI Studio',
       advertiser: customMarker?.advertiser || 'Google Cloud',
-      adCreativeUrl: customMarker?.adCreativeUrl || 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+      adCreativeUrl:
+        customMarker?.adCreativeUrl &&
+        customMarker.adCreativeUrl !== '/master_broadcast_feed.mp4' &&
+        !customMarker.adCreativeUrl.includes('commondatastorage.googleapis.com/gtv-videos-bucket/sample')
+          ? customMarker.adCreativeUrl
+          : '/ads/ad_google_cloud.mp4',
       callToActionUrl: customMarker?.callToActionUrl || 'https://cloud.google.com/ai',
       callToActionText: customMarker?.callToActionText || 'Learn More',
-      thumbnailUrl: customMarker?.thumbnailUrl,
+      thumbnailUrl: customMarker?.thumbnailUrl || '/ads/ad_google_cloud.png',
+      startedAt: customMarker?.startedAt || Date.now(),
+      targetChannelIds:
+        Array.isArray(customMarker?.targetChannelIds) && customMarker.targetChannelIds.length > 0
+          ? customMarker.targetChannelIds
+          : ['ALL'],
       status: 'active',
     };
     setActiveAdBreak(marker);
@@ -394,6 +426,32 @@ export function useLinearPlayout({
     setAnalytics((prev) => ({ ...prev, adImpressions: prev.adImpressions + 1 }));
     dispatchEvent('AD_BREAK_START', `Manual SCTE-35 Injected Ad Break (${durationSeconds}s): ${marker.title}`);
   }, [elapsedSeconds, dispatchEvent]);
+
+  const syncExternalAdBreak = useCallback((marker: AdInsertionMarker | null, remainingSeconds?: number) => {
+    if (!marker) {
+      setActiveAdBreak(null);
+      setAdTimeRemainingSeconds(0);
+      return;
+    }
+    const safeUrl =
+      marker.adCreativeUrl &&
+      marker.adCreativeUrl !== '/master_broadcast_feed.mp4' &&
+      !marker.adCreativeUrl.endsWith('/master_broadcast_feed.mp4') &&
+      !marker.adCreativeUrl.includes('commondatastorage.googleapis.com/gtv-videos-bucket/sample')
+        ? marker.adCreativeUrl
+        : '/ads/ad_google_cloud.mp4';
+    const rem = typeof remainingSeconds === 'number' ? Math.max(1, remainingSeconds) : marker.durationSeconds || 15;
+    setActiveAdBreak({
+      ...marker,
+      adCreativeUrl: safeUrl,
+      thumbnailUrl: marker.thumbnailUrl || '/ads/ad_google_cloud.png',
+      targetChannelIds:
+        Array.isArray(marker.targetChannelIds) && marker.targetChannelIds.length > 0
+          ? marker.targetChannelIds
+          : ['ALL'],
+    });
+    setAdTimeRemainingSeconds(rem);
+  }, []);
 
   // Stream Timeout Watchdog Simulation & Recovery
   const triggerStreamTimeoutSimulation = useCallback(() => {
@@ -453,6 +511,18 @@ export function useLinearPlayout({
     lastHeartbeatRef.current = Date.now();
   }, []);
 
+  // Report explicit stream error from player engines
+  const reportStreamError = useCallback((errorMsg: string | null) => {
+    if (errorMsg) {
+      setStreamHealth('error');
+      setStreamError(errorMsg);
+      dispatchEvent('STREAM_TIMEOUT', errorMsg);
+    } else {
+      setStreamHealth('optimal');
+      setStreamError(null);
+    }
+  }, [dispatchEvent]);
+
   // Clear Audit Logs
   const clearLogs = useCallback(() => {
     setEventLogs([]);
@@ -480,6 +550,7 @@ export function useLinearPlayout({
     adTimeRemainingSeconds,
     skipAdBreak,
     triggerManualAdBreak,
+    syncExternalAdBreak,
     streamHealth,
     streamError,
     retryCount,
@@ -491,5 +562,6 @@ export function useLinearPlayout({
     reportBufferStall,
     reportBitrateChange,
     reportPlaybackTick,
+    reportStreamError,
   };
 }

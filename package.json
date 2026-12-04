@@ -9,31 +9,35 @@
     "start": "node server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js uploads",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "staging": "tsx src/staging/stagingServer.ts",
+    "test:staging": "tsx src/staging/tests/runStagingTests.ts",
+    "test:fault": "tsx src/staging/tests/runFaultRecoveryTests.ts",
+    "test:endurance": "tsx src/staging/endurance/runEnduranceTest.ts",
+    "test:worker": "tsx src/staging/tests/runStagingWorkerTests.ts",
+    "test:player": "tsx src/staging/tests/runStagingPlayerTests.ts",
+    "test:abr": "tsx src/staging/tests/runStagingAbrTests.ts",
+    "test:ops": "tsx src/staging/tests/runStagingOpsTests.ts",
+    "test:epg": "tsx src/staging/tests/runStagingEpgDashboardTests.ts",
+    "test:mcn": "tsx src/staging/tests/runMultiChannelNetworkTests.ts",
+    "test:reliability": "tsx src/staging/tests/runBroadcastReliabilityTests.ts"
   },
   "dependencies": {
-    "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
-    "@types/pg": "^8.23.1",
     "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",
-    "drizzle-kit": "^0.31.11",
-    "drizzle-orm": "^0.45.4",
     "express": "^4.21.2",
-    "express-rate-limit": "^8.7.3",
     "firebase": "^13.0.0",
-    "firebase-admin": "^14.5.0",
     "hls.js": "^1.7.3",
     "lucide-react": "^0.546.0",
-    "motion": "^12.23.24",
-    "multer": "^2.4.0",
-    "pg": "^8.23.1",
+    "multer": "^2.5.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
-    "shaka-player": "^5.2.13",
+    "recharts": "^3.10.1",
     "vite": "^8.3.0"
   },
   "devDependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@types/express": "^4.17.21",
     "@types/multer": "^2.3.0",
     "@types/node": "^22.14.0",
@@ -41,8 +45,10 @@
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
+    "eslint": "^10.15.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vite-plugin-pwa": "^2.0.0"
   }
 }

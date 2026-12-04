@@ -18,7 +18,7 @@
  * 3. YouTube Stream Preview (How It Will Be Shown On YouTube Stream):
  *    - High-fidelity YouTube Watch Page simulator (#0f0f0f dark theme)
  *    - Video player with LIVE red pill, progress bar with DVR scrubbing, HD 1080p60 badge, volume, fullscreen
- *    - Channel header: Apex Broadcast Network, Verified badge, 248K subs, Subscribe button
+ *    - Channel header: Book Kaaro TV Network, Verified badge, 248K subs, Subscribe button
  *    - Interactive Like counter, Share, Clip, Super Chat
  *    - Interactive YouTube Live Chat feed with real-time viewer messages, super chat highlights, and chat input
  *    - Collapsible video description box with timestamps and tags
@@ -28,7 +28,7 @@
  * 5. Multi-Destination Simulcast Hub (YouTube Live + Facebook Live)
  */
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   Radio,
   Youtube,
@@ -72,18 +72,57 @@ import {
   Video,
   Monitor,
   HelpCircle,
-  X,
   Trash2,
+  Usb,
+  HardDrive,
+  X,
 } from 'lucide-react';
 import { useBroadcast } from '../context/BroadcastContext';
 import { BroadcastLogger } from '../services/broadcastLogger';
+import {
+  attachHlsAuditListeners,
+  attachVideoAuditListeners,
+  buildYouTubeEmbedUrl,
+  StreamAuditService,
+} from '../services/streamAuditService';
 import { StreamPreviewMonitor } from './StreamPreviewMonitor';
+import { getStoredMediaBlob, updateStoredMediaServerUrl, saveMediaToStorage } from '../services/mediaStorageService';
 import Hls from 'hls.js';
 import { extractYouTubeVideoId } from '../utils/youtube';
 import {
   runMediaCapabilitiesDiagnostics,
   MediaCapabilitiesReport,
 } from '../utils/mediaCapabilitiesDiagnostics';
+import { isHlsStreamUrl } from '../utils/streamUrl';
+import { attachSmoothAbrStallGuard, createAdaptiveHlsConfig } from '../utils/hlsConfig';
+import {
+  FREE_DIGITAL_CHANNELS,
+  FREE_CHANNEL_CATEGORIES,
+  FreeChannelCategory,
+  getPlayableFreeChannelUrl,
+} from '../data/freeChannelsCatalog';
+import { OWN_CHANNELS_CATALOG } from '../data/mockBroadcastData';
+import { ChannelBrandIcon } from './ChannelBrandIcon';
+
+function extractDriveId(url: string): string | null {
+  if (!url) return null;
+  const m =
+    url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) ||
+    url.match(/[?&]id=([a-zA-Z0-9_-]+)/) ||
+    url.match(/\/api\/drive\/media\/([a-zA-Z0-9_-]+)/);
+  return m ? m[1] : null;
+}
+
+function mapObsPresetToFfmpeg(cpuPreset: string): string {
+  const lower = (cpuPreset || '').toLowerCase();
+  if (lower.includes('ultrafast')) return 'ultrafast';
+  if (lower.includes('superfast')) return 'superfast';
+  if (lower.includes('p3') || lower.includes('fast')) return 'veryfast';
+  if (lower.includes('p4') || lower.includes('medium')) return 'veryfast';
+  if (lower.includes('p5') || lower.includes('slow')) return 'faster';
+  if (lower.includes('p6')) return 'fast';
+  return 'veryfast';
+}
 
 // Resilient Master Live Preview Component - Guaranteed never to render a blank black screen
 const MasterLivePreviewMonitor: React.FC<{
@@ -125,25 +164,54 @@ const MasterLivePreviewMonitor: React.FC<{
     if (ytId) return;
 
     let hls: Hls | null = null;
+    let cleanupHlsAudit: (() => void) | null = null;
     const finalUrl = sourceUrl || '/master_broadcast_feed.mp4';
+    const isHls = isHlsStreamUrl(finalUrl);
+    const cleanupVideoAudit = attachVideoAuditListeners(
+      video,
+      'MasterLivePreviewMonitor',
+      finalUrl,
+      isHls ? 'HLS' : 'HTML5_MP4'
+    );
 
-    if (finalUrl.includes('.m3u8') && Hls.isSupported()) {
-      hls = new Hls({ enableWorker: true, lowLatencyMode: true });
-      hls.loadSource(finalUrl);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        video.play().catch(() => {
-          video.muted = true;
-          video.play().catch(() => {});
-        });
-      });
-      hls.on(Hls.Events.ERROR, () => {
-        // Graceful failover to master broadcast MP4
-        if (video) {
-          video.src = '/master_broadcast_feed.mp4';
-          video.play().catch(() => {});
+    let isDisposed = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let loopbackRetries = 0;
+
+    if (isHls && Hls.isSupported()) {
+      const mountHls = () => {
+        if (isDisposed) return;
+        if (hls) {
+          cleanupHlsAudit?.();
+          hls.destroy();
+          hls = null;
         }
-      });
+        hls = new Hls(createAdaptiveHlsConfig({ mode: 'preview' }));
+        attachSmoothAbrStallGuard(hls, video);
+        cleanupHlsAudit = attachHlsAuditListeners(hls, 'MasterLivePreviewMonitor', finalUrl);
+        hls.loadSource(finalUrl);
+        hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          loopbackRetries = 0;
+          video.play().catch(() => {
+            video.muted = true;
+            video.play().catch(() => {});
+          });
+        });
+        hls.on(Hls.Events.ERROR, (_ev, data) => {
+          if (!data?.fatal || isDisposed) return;
+          if (finalUrl.includes('/loopback/live.m3u8') && loopbackRetries < 6) {
+            loopbackRetries += 1;
+            retryTimer = setTimeout(mountHls, 1500);
+            return;
+          }
+          if (video) {
+            video.src = '/master_broadcast_feed.mp4';
+            video.play().catch(() => {});
+          }
+        });
+      };
+      mountHls();
     } else {
       video.src = finalUrl;
       video.play().catch(() => {
@@ -153,6 +221,10 @@ const MasterLivePreviewMonitor: React.FC<{
     }
 
     return () => {
+      isDisposed = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      cleanupVideoAudit();
+      cleanupHlsAudit?.();
       if (hls) {
         hls.destroy();
       }
@@ -162,9 +234,10 @@ const MasterLivePreviewMonitor: React.FC<{
   if (!mediaStream && ytId) {
     return (
       <iframe
-        src={`https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&mute=${
-          isMuted ? 1 : 0
-        }&playsinline=1&enablejsapi=1&rel=0`}
+        src={buildYouTubeEmbedUrl(ytId, { autoplay: true, mute: isMuted, controls: false, playsinline: true })}
+        onLoad={(e) => StreamAuditService.sendYouTubeHandshake(e.currentTarget, 'MasterLivePreviewMonitor', ytId)}
+        referrerPolicy="strict-origin-when-cross-origin"
+        allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
         className="w-full h-full border-0 pointer-events-none"
         title="YouTube Live Stream Watch View"
       />
@@ -254,6 +327,8 @@ export const DestinationControlPanel: React.FC = () => {
     channels,
     activeChannel,
     playout,
+    viewingMode,
+    selectedVodProgram,
     googleAccessToken,
     setGoogleAccessToken,
     youtubeStreamKey,
@@ -262,7 +337,12 @@ export const DestinationControlPanel: React.FC = () => {
     setYoutubeBroadcastId,
     isLiveStudioBroadcasting,
     liveStudioStream,
+    liveStudioSourceType,
+    startCameraBroadcast,
+    stopLiveStudioBroadcast,
+    setIsLiveStudioOpen,
     vodCatalog,
+    addCustomVodProgram,
     removeVodProgram,
     purgeInvalidUploadedVideos,
     setActiveChannelId,
@@ -270,6 +350,10 @@ export const DestinationControlPanel: React.FC = () => {
     isScreenSharing,
     startScreenShare,
     stopScreenShare,
+    screenShareNotice,
+    setScreenShareNotice,
+    channelAssignments,
+    assignVideoToChannel,
   } = useBroadcast();
 
   // Active Tab
@@ -282,22 +366,41 @@ export const DestinationControlPanel: React.FC = () => {
   const [youtubeServerUrl, setYoutubeServerUrl] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('apex_yt_primary_stream_url');
-      if (saved) return saved;
+      if (saved) {
+        let upgraded = saved.replace(/a\.rtmp\.youtube\.com/gi, 'a.rtmps.youtube.com');
+        if (upgraded.includes('youtube.com')) {
+          upgraded = upgraded.replace(/^rtmp:\/\//i, 'rtmps://').replace(':1935', ':443');
+          if (!upgraded.includes(':443') && upgraded.includes('a.rtmps.youtube.com')) {
+            upgraded = upgraded.replace('a.rtmps.youtube.com', 'a.rtmps.youtube.com:443');
+          }
+        }
+        return upgraded;
+      }
     }
-    return 'rtmps://a.rtmp.youtube.com:443/live2';
+    return 'rtmps://a.rtmps.youtube.com:443/live2';
   });
   const [youtubeBackupUrl, setYoutubeBackupUrl] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('apex_yt_backup_stream_url');
-      if (saved) return saved;
+      if (saved) {
+        let upgraded = saved.replace(/b\.rtmp\.youtube\.com/gi, 'b.rtmps.youtube.com');
+        if (upgraded.includes('youtube.com')) {
+          upgraded = upgraded.replace(/^rtmp:\/\//i, 'rtmps://').replace(':1935', ':443');
+          if (!upgraded.includes(':443') && upgraded.includes('b.rtmps.youtube.com')) {
+            upgraded = upgraded.replace('b.rtmps.youtube.com', 'b.rtmps.youtube.com:443');
+          }
+        }
+        return upgraded;
+      }
     }
-    return 'rtmps://b.rtmp.youtube.com:443/live2?backup=1';
+    return 'rtmps://b.rtmps.youtube.com:443/live2?backup=1';
   });
   const [showStreamKey, setShowStreamKey] = useState<boolean>(false);
 
   const handleUpdatePrimaryUrl = (url: string) => {
     setYoutubeServerUrl(url);
     try { localStorage.setItem('apex_yt_primary_stream_url', url); } catch {}
+    setObsSettings((p) => ({ ...p, server: url }));
   };
 
   const handleUpdateBackupUrl = (url: string) => {
@@ -307,30 +410,41 @@ export const DestinationControlPanel: React.FC = () => {
 
   const applyIngestPreset = (preset: 'yt_rtmp' | 'yt_rtmps' | 'twitch' | 'custom') => {
     if (preset === 'yt_rtmp' || preset === 'yt_rtmps') {
-      handleUpdatePrimaryUrl('rtmps://a.rtmp.youtube.com:443/live2');
-      handleUpdateBackupUrl('rtmps://b.rtmp.youtube.com:443/live2?backup=1');
+      handleUpdatePrimaryUrl('rtmps://a.rtmps.youtube.com:443/live2');
+      handleUpdateBackupUrl('rtmps://b.rtmps.youtube.com:443/live2?backup=1');
+      setObsSettings((p) => ({ ...p, service: 'YouTube - RTMPS', server: 'rtmps://a.rtmps.youtube.com:443/live2' }));
     } else if (preset === 'twitch') {
       handleUpdatePrimaryUrl('rtmp://live.twitch.tv/app');
       handleUpdateBackupUrl('rtmp://live-backup.twitch.tv/app');
+      setObsSettings((p) => ({ ...p, service: 'Twitch', server: 'rtmp://live.twitch.tv/app' }));
     } else {
       handleUpdatePrimaryUrl('');
       handleUpdateBackupUrl('');
     }
   };
 
-  // Local editable stream key (Primary) - Auto-filled with user's verified YouTube Studio key
+  // Local editable stream key (Primary) - Read from context or localStorage
   const [localStreamKey, setLocalStreamKey] = useState<string>(() => {
-    return youtubeStreamKey || (typeof window !== 'undefined' ? localStorage.getItem('youtube_stream_key') : '') || 'sv9m-54rz-47ab-uz3t-1sak';
+    return youtubeStreamKey || (typeof window !== 'undefined' ? localStorage.getItem('youtube_stream_key') : '') || '';
   });
 
-  // Backup Stream Key & Redundancy settings as per YouTube Live requirements
-  const [useSameKeyForBackup, setUseSameKeyForBackup] = useState<boolean>(true);
+  const handleUpdateStreamKey = (val: string) => {
+    const trimmed = val.trim();
+    setLocalStreamKey(trimmed);
+    setYoutubeStreamKey(trimmed);
+    try {
+      localStorage.setItem('youtube_stream_key', trimmed);
+    } catch {}
+  };
+
+  // Backup Stream Key & Redundancy settings (optional secondary push; off by default to prevent duplicate single-key ingest)
+  const [useSameKeyForBackup, setUseSameKeyForBackup] = useState<boolean>(false);
   const [backupStreamKey, setBackupStreamKey] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('apex_yt_backup_stream_key');
       if (saved) return saved;
     }
-    return 'apex-tv-bkup-4821-m9w2-yt88';
+    return '';
   });
   const [showBackupStreamKey, setShowBackupStreamKey] = useState<boolean>(false);
 
@@ -427,7 +541,8 @@ export const DestinationControlPanel: React.FC = () => {
     const hardwarePrimaryUri = `${cleanPrimaryBase}/${localStreamKey.trim()}`;
     const hardwareBackupUri = `${cleanBackupBase}/${effectiveBackupStreamKey.trim()}`;
 
-    const isAllValid = primaryUrlVal.valid && backupUrlVal.valid && primaryKeyVal.valid && backupKeyVal.valid;
+    const hasExplicitBackup = Boolean(effectiveBackupStreamKey.trim());
+    const isAllValid = primaryUrlVal.valid && primaryKeyVal.valid && (!hasExplicitBackup || (backupUrlVal.valid && backupKeyVal.valid));
 
     return {
       primaryUrl: primaryUrlVal,
@@ -447,91 +562,228 @@ export const DestinationControlPanel: React.FC = () => {
 
   const CHANNEL_SOURCES: Record<
     string,
-    { name: string; number: string; url: string; badge: string; desc: string }
+    {
+      name: string;
+      number: string;
+      url: string;
+      serverStreamUrl?: string;
+      programId?: string;
+      programTitle?: string;
+      badge: string;
+      desc: string;
+    }
   > = useMemo(() => {
     const ch101 = channels.find((c) => c.channelId === 'apex-101' || c.channelId === 'ch-101');
     const ch102 = channels.find((c) => c.channelId === 'apex-102' || c.channelId === 'ch-102');
     const ch103 = channels.find((c) => c.channelId === 'apex-103' || c.channelId === 'ch-103');
     const ch104 = channels.find((c) => c.channelId === 'apex-104' || c.channelId === 'ch-104');
 
-    const getProgUrl = (ch?: any, fallback?: string) => {
-      const now = Date.now();
-      const current =
-        ch?.programs?.find((p: any) => now >= p.startTime && now < p.endTime) ||
-        ch?.programs?.[0];
-      return current?.streamUrl || fallback || 'https://www.youtube.com/watch?v=dp8PhLsUcFE';
+    const getAssigned = (ch?: any) => {
+      const chId = ch?.channelId;
+      if (!chId) return undefined;
+      return (
+        channelAssignments?.[chId] ||
+        channelAssignments?.[chId.replace('apex-', 'ch-')] ||
+        channelAssignments?.[chId.replace('ch-', 'apex-')] ||
+        channelAssignments?.[String(ch?.channelNumber)]
+      );
     };
+
+    const getCurrentProg = (ch?: any) => {
+      const assigned = getAssigned(ch);
+      if (assigned?.streamUrl && !assigned.streamUrl.includes('test_001')) return assigned;
+      const now = Date.now();
+      return (
+        ch?.programs?.find((p: any) => now >= p.startTime && now < p.endTime) ||
+        ch?.programs?.[0]
+      );
+    };
+
+    const getProgUrl = (ch?: any, fallback?: string) => {
+      const current = getCurrentProg(ch);
+      const foundUrl = current?.streamUrl || current?.serverStreamUrl;
+      if (foundUrl && !foundUrl.includes('test_001')) {
+        return foundUrl;
+      }
+      return fallback || '/master_broadcast_feed.mp4';
+    };
+
+    const getProgServerUrl = (ch?: any, fallback?: string): string | undefined => {
+      const current = getCurrentProg(ch);
+      if (current?.serverStreamUrl && !current.serverStreamUrl.startsWith('blob:')) {
+        return current.serverStreamUrl;
+      }
+      if (
+        current?.streamUrl &&
+        !current.streamUrl.includes('test_001') &&
+        !current.streamUrl.startsWith('blob:')
+      ) {
+        return current.streamUrl;
+      }
+      return fallback;
+    };
+
+    const ch101Prog = getCurrentProg(ch101);
+    const ch102Prog = getCurrentProg(ch102);
+    const ch103Prog = getCurrentProg(ch103);
+    const ch104Prog = getCurrentProg(ch104);
+
+    const ch101Url = getProgUrl(ch101, '/master_broadcast_feed.mp4');
+    const ch101Server = getProgServerUrl(ch101, '/master_broadcast_feed.mp4');
+    const ch102Url = getProgUrl(ch102, '/master_broadcast_feed.mp4');
+    const ch102Server = getProgServerUrl(ch102, '/master_broadcast_feed.mp4');
+    const ch103Url = getProgUrl(ch103, 'https://www.youtube.com/watch?v=4xDzrJKXOOY');
+    const ch103Server = getProgServerUrl(ch103, ch103Url);
+    const ch104Url = getProgUrl(ch104, 'https://www.youtube.com/watch?v=LuKwFajn37U');
+    const ch104Server = getProgServerUrl(ch104, ch104Url);
+
+    const activeCh = channels.find((c) => c.channelId === activeChannel?.channelId);
+    const activeProg = getCurrentProg(activeCh);
+    const isVodMode = viewingMode === 'vod' && Boolean(selectedVodProgram?.streamUrl);
+    const pgmActive = isVodMode
+      ? selectedVodProgram!.streamUrl
+      : playout.activeStreamUrl && !playout.activeStreamUrl.includes('test_001')
+      ? playout.activeStreamUrl
+      : ch101Url;
+    const pgmServer = isVodMode
+      ? selectedVodProgram!.serverStreamUrl ||
+        (!selectedVodProgram!.streamUrl.startsWith('blob:') ? selectedVodProgram!.streamUrl : undefined)
+      : activeProg?.serverStreamUrl ||
+        (pgmActive && !pgmActive.startsWith('blob:') ? pgmActive : getProgServerUrl(activeCh, '/master_broadcast_feed.mp4'));
 
     return {
       'apex-101': {
-        name: ch101?.channelName || 'Apex Sports & Flagship Live (Ch. 101)',
+        name: ch101?.channelName || 'BIZ KAARO (Ch. 101)',
         number: '101',
-        url: getProgUrl(ch101, 'https://test-streams.mux.dev/test_001/stream.m3u8'),
-        badge: '24/7 LINEAR',
-        desc: 'Master automated sports & news broadcast playout with live ticker',
+        url: ch101Url,
+        serverStreamUrl: ch101Server,
+        programId: ch101Prog?.id,
+        programTitle: ch101Prog?.title,
+        badge: 'BUSINESS & ENTREPRENEURSHIP',
+        desc: 'Master business, markets, startups & entrepreneurship broadcast playout',
       },
       'apex-102': {
-        name: ch102?.channelName || 'Apex Sports Stadium Live Ingest (Ch. 102)',
+        name: ch102?.channelName || 'ENT KAARO (Ch. 102)',
         number: '102',
-        url: getProgUrl(ch102, 'https://test-streams.mux.dev/test_001/stream.m3u8'),
-        badge: 'LIVE SPORTS',
-        desc: '60fps ultra-low latency stadium camera feed with live match scoreboard',
+        url: ch102Url,
+        serverStreamUrl: ch102Server,
+        programId: ch102Prog?.id,
+        programTitle: ch102Prog?.title,
+        badge: 'ENTERTAINMENT',
+        desc: '60fps live entertainment shows, interviews, music & culture showcase',
       },
       'apex-103': {
-        name: ch103?.channelName || 'Apex Tech & AI Engineering (Ch. 103)',
+        name: ch103?.channelName || 'SPORTS KAARO (Ch. 103)',
         number: '103',
-        url: getProgUrl(ch103, 'https://www.youtube.com/watch?v=dp8PhLsUcFE'),
-        badge: 'TECH & AI',
-        desc: 'Keynote streams, developer conferences, and coding architecture deep dives',
+        url: ch103Url,
+        serverStreamUrl: ch103Server,
+        programId: ch103Prog?.id,
+        programTitle: ch103Prog?.title,
+        badge: 'LIVE SPORTS',
+        desc: 'Ultra-low latency stadium sports feeds, match commentary & live scoreboards',
       },
       'apex-104': {
-        name: ch104?.channelName || 'Apex 4 Space & Earth Science Live (Ch. 104)',
+        name: ch104?.channelName || 'MOVIES KAARO (Ch. 104)',
         number: '104',
-        url: getProgUrl(ch104, 'https://www.youtube.com/watch?v=21X5lGlDOfg'),
-        badge: 'SCIENCE LIVE',
-        desc: 'NASA ISS live Earth views, astrophysics keynotes, and deep space exploration',
+        url: ch104Url,
+        serverStreamUrl: ch104Server,
+        programId: ch104Prog?.id,
+        programTitle: ch104Prog?.title,
+        badge: 'MOVIES & CINEMA',
+        desc: 'Curated cinema premieres, open films, and 4K director retrospectives',
       },
+      ...OWN_CHANNELS_CATALOG.slice(4).reduce<Record<string, any>>((acc, slot) => {
+        const chObj = channels.find((c) => c.channelId === slot.channelId || c.channelId === slot.channelId.replace('apex-', 'ch-'));
+        const prog = getCurrentProg(chObj);
+        const url = getProgUrl(chObj, slot.streamUrl);
+        const serverUrl = getProgServerUrl(chObj, url);
+        acc[slot.channelId] = {
+          name: chObj?.channelName || `${slot.channelName} (Ch. ${slot.channelNumber})`,
+          number: String(chObj?.channelNumber || slot.channelNumber),
+          url,
+          serverStreamUrl: serverUrl,
+          programId: prog?.id,
+          programTitle: prog?.title,
+          badge: (chObj?.category || slot.category).toUpperCase(),
+          desc: slot.programDescription,
+        };
+        return acc;
+      }, {}),
       'live-tv-pgm': {
-        name: 'Live Network Broadcast Screen (PGM On-Air Feed)',
+        name: isVodMode
+          ? `On-Air VOD Player: ${selectedVodProgram?.title}`
+          : 'Live Network Broadcast Screen (PGM On-Air Feed)',
         number: 'PGM',
-        url: playout.activeStreamUrl || getProgUrl(ch101, 'https://test-streams.mux.dev/test_001/stream.m3u8'),
+        url: pgmActive,
+        serverStreamUrl: pgmServer,
+        programId: isVodMode ? selectedVodProgram?.id : activeProg?.id,
+        programTitle: isVodMode ? selectedVodProgram?.title : activeProg?.title,
         badge: 'ON-AIR PGM',
         desc: 'Real-time master on-air television screen with all current graphics and lower-third overlays',
       },
       'live-studio-screen': {
         name: isScreenSharing ? 'Active Screen Share (Display/Window/Tab)' : 'In-Browser Studio: Screen Share (Display/Window/Tab)',
         number: 'SCREEN',
-        url: isScreenSharing ? '/uploads/screen_live_stream.webm' : '/master_broadcast_feed.mp4',
+        url: isScreenSharing ? 'stream://screen_live_stream' : 'screen://standby',
+        serverStreamUrl: 'live-pipe',
         badge: isScreenSharing ? 'SCREEN LIVE' : 'SCREEN SHARE',
         desc: isScreenSharing
           ? 'Live desktop screen, window, or browser tab streaming to on-air broadcast and YouTube'
           : 'Click to start live screen share (Display/Window/Tab) and stream directly to YouTube',
       },
       'live-studio-cam': {
-        name: 'In-Browser Studio: Host Webcam & Mic',
+        name:
+          !isScreenSharing && liveStudioSourceType === 'camera' && liveStudioStream?.active
+            ? 'Active Webcam & Mic (In-Browser Studio)'
+            : 'In-Browser Studio: Host Webcam & Mic',
         number: 'STUDIO',
-        url: 'https://test-streams.mux.dev/test_001/stream.m3u8',
-        badge: 'WEBCAM & MIC',
-        desc: 'Host camera, studio microphone, and live anchor desk presentation feed',
+        url:
+          !isScreenSharing && liveStudioSourceType === 'camera' && liveStudioStream?.active
+            ? 'stream://webcam_live_stream'
+            : 'webcam://standby',
+        serverStreamUrl: 'live-pipe',
+        badge:
+          !isScreenSharing && liveStudioSourceType === 'camera' && liveStudioStream?.active
+            ? 'CAMERA LIVE'
+            : 'WEBCAM & MIC',
+        desc:
+          !isScreenSharing && liveStudioSourceType === 'camera' && liveStudioStream?.active
+            ? 'Live host webcam and studio microphone streaming directly to YouTube and network player'
+            : 'Click to activate webcam & microphone and stream directly to YouTube Live',
       },
       'pgm-master': {
         name: 'Master Program Bus (Studio Switcher Output)',
         number: 'PGM',
-        url: playout.activeStreamUrl || 'https://www.youtube.com/watch?v=21X5lGlDOfg',
+        url: pgmActive,
+        serverStreamUrl: pgmServer,
+        programId: isVodMode ? selectedVodProgram?.id : activeProg?.id,
+        programTitle: isVodMode ? selectedVodProgram?.title : activeProg?.title,
         badge: 'STUDIO PROGRAM',
         desc: 'Active switched scene output with graphics, overlays, and multi-source cuts',
       },
     };
-  }, [channels, playout.activeStreamUrl, isScreenSharing]);
+  }, [channels, activeChannel?.channelId, playout.activeStreamUrl, viewingMode, selectedVodProgram, isScreenSharing, isLiveStudioBroadcasting, liveStudioStream, liveStudioSourceType, channelAssignments]);
 
   // Combined pool including dynamic custom uploaded videos from VOD catalog
   const ALL_SOURCES = useMemo(() => {
-    const map: Record<string, { name: string; number: string; url: string; badge: string; desc: string; isCustomVod?: boolean }> = {
+    const map: Record<
+      string,
+      {
+        name: string;
+        number: string;
+        url: string;
+        serverStreamUrl?: string;
+        programId?: string;
+        programTitle?: string;
+        badge: string;
+        desc: string;
+        isCustomVod?: boolean;
+      }
+    > = {
       ...CHANNEL_SOURCES,
     };
     if (vodCatalog && Array.isArray(vodCatalog)) {
       vodCatalog.forEach((item, idx) => {
-        // Only include valid playable items, drop broken or error items
         const isBroken =
           !item.streamUrl ||
           !item.streamUrl.trim() ||
@@ -544,6 +796,9 @@ export const DestinationControlPanel: React.FC = () => {
             name: item.title,
             number: `VOD-${idx + 1}`,
             url: item.streamUrl,
+            serverStreamUrl: item.serverStreamUrl || item.streamUrl,
+            programId: item.id,
+            programTitle: item.title,
             badge: 'UPLOADED VOD',
             desc: item.description || 'Custom ingested video program',
             isCustomVod: true,
@@ -551,8 +806,38 @@ export const DestinationControlPanel: React.FC = () => {
         }
       });
     }
+    FREE_DIGITAL_CHANNELS.forEach((ch) => {
+      map[ch.id] = {
+        name: ch.name,
+        number: String(ch.channelNumber),
+        url: getPlayableFreeChannelUrl(ch),
+        serverStreamUrl: ch.streamUrl,
+        programId: ch.id,
+        programTitle: `${ch.name} · ${ch.sportType || ch.category} Live`,
+        badge: ch.category === 'Sports' ? 'FREE SPORTS' : 'FREE TV',
+        desc: `${ch.sportType || ch.category} · ${ch.resolution} · ${ch.description}`,
+      };
+    });
     return map;
   }, [CHANNEL_SOURCES, vodCatalog]);
+
+  const [sourceFilter, setSourceFilter] = useState<'Network' | 'All' | FreeChannelCategory>('Network');
+
+  const filteredSourceEntries = useMemo(() => {
+    const entries = Object.entries(ALL_SOURCES);
+    if (sourceFilter === 'All') return entries;
+    if (sourceFilter === 'Network') {
+      return entries.filter(([, src]) => !src.badge.startsWith('FREE '));
+    }
+    return entries.filter(([key]) => {
+      const ch = FREE_DIGITAL_CHANNELS.find((f) => f.id === key);
+      if (!ch) return false;
+      if (sourceFilter === 'Pakistan') return ch.category === 'Pakistan' || ch.country === 'PK';
+      if (sourceFilter === 'India') return ch.category === 'India' || ch.country === 'IN';
+      if (sourceFilter === 'Indonesia') return ch.category === 'Indonesia' || ch.country === 'ID';
+      return ch.category === sourceFilter;
+    });
+  }, [ALL_SOURCES, sourceFilter]);
 
   const currentSource = ALL_SOURCES[selectedYouTubeSourceChannel] || ALL_SOURCES['apex-101'];
 
@@ -572,14 +857,14 @@ export const DestinationControlPanel: React.FC = () => {
     const defaultToken =
       googleAccessToken ||
       (typeof localStorage !== 'undefined' ? localStorage.getItem('youtube_token') : null) ||
-      'ya29.a0AX07CmtYOJ1SaGl8XAxWViiuycy_vC346jjvE2MZKqrX3xvP-qQNJs0cK7oAo5Qz8vUHW0mFOCu8w3l2Hf5wE3gA-9jfSBYgNLu7gqHzCNNpQWV_4I72ZiaJjZetkOawx44KeEkCvpCxq9gF-M7IkxTZ-oOzdrUPkNQ5dJPHbJ2JLBlSQmL9JBXCmC63lTDO7bCJelsaCgYKAR8SARcSFQHGX2MipBlvof8ZyrWkMXbyppI2OQ0206';
+      '';
     return {
       enabled: true,
-      connected: true,
+      connected: Boolean(defaultToken || youtubeStreamKey),
       token: defaultToken,
       refreshToken: '',
       status: 'idle',
-      broadcastId: youtubeBroadcastId || '21X5lGlDOfg',
+      broadcastId: youtubeBroadcastId || '4xDzrJKXOOY',
     };
   });
 
@@ -616,7 +901,7 @@ export const DestinationControlPanel: React.FC = () => {
     `${activeChannel.callSign} Live Stream · ${activeChannel.channelName} (1080p60 HD)`
   );
   const [streamDesc, setStreamDesc] = useState<string>(
-    `Official Apex Digital TV Network 24/7 Linear Simulcast Feed | Channel ${activeChannel.channelNumber} (${activeChannel.callSign}). Broadcasting high-bitrate live tech, market news, sports analysis, and original programming.`
+    `Official Book Kaaro TV Network 24/7 Linear Simulcast Feed | Channel ${activeChannel.channelNumber} (${activeChannel.channelName}). Learn • Entertain • Enjoy across Business, Entertainment, Sports & Cinema.`
   );
   const [category, setCategory] = useState<string>('News & Politics');
   const [privacyStatus, setPrivacyStatus] = useState<'public' | 'unlisted' | 'private'>('public');
@@ -624,38 +909,135 @@ export const DestinationControlPanel: React.FC = () => {
 
   // Runtime states
   const [isBroadcasting, setIsBroadcasting] = useState<boolean>(false);
+  const prevSyncedActiveChannelRef = useRef<string | undefined>(activeChannel?.channelId);
+  useEffect(() => {
+    if (
+      activeChannel?.channelId &&
+      activeChannel.channelId !== prevSyncedActiveChannelRef.current &&
+      !isBroadcasting
+    ) {
+      prevSyncedActiveChannelRef.current = activeChannel.channelId;
+      setSelectedYouTubeSourceChannel(activeChannel.channelId);
+    } else if (activeChannel?.channelId) {
+      prevSyncedActiveChannelRef.current = activeChannel.channelId;
+    }
+  }, [activeChannel?.channelId, isBroadcasting]);
   const [backendYtSession, setBackendYtSession] = useState<any>(null);
+  const [syncStatus, setSyncStatus] = useState<string | null>(null);
+  const [sourceCheckStatus, setSourceCheckStatus] = useState<{
+    playableOnServer: boolean;
+    actualLabel: string;
+    fallbackUsed: boolean;
+    fallbackReason?: string | null;
+    requiresBrowserCapture?: boolean;
+  } | null>(null);
 
+  const lastLoggedYtErrorRef = useRef<string>('');
+
+  // Real-time SSE stream for genuine FFmpeg encoder telemetry + initial status sync
   useEffect(() => {
     let active = true;
+    const applyTelemetryPayload = (data: any) => {
+      if (!active || !data) return;
+      const session = data.session || null;
+      const live = Boolean(data.isLive);
+      setBackendYtSession(session);
+      setIsBroadcasting(live);
+
+      if (live) {
+        lastLoggedYtErrorRef.current = '';
+        setYoutube((prev) => ({
+          ...prev,
+          status: 'broadcasting',
+          error: undefined,
+          broadcastId: session?.youtubeWatchUrl?.split('v=')?.[1] || prev.broadcastId,
+          streamUrl: session?.rtmpTargetMasked || prev.streamUrl,
+        }));
+      } else if (session && (session.health === 'ERROR' || session.lastError)) {
+        const errMsg =
+          session.lastError ||
+          'YouTube Live encoder exited unexpectedly. Check your Stream Key, RTMPS connectivity, or bitrate settings.';
+        setYoutube((prev) =>
+          prev.status === 'error' && prev.error === errMsg
+            ? prev
+            : { ...prev, status: 'error', error: errMsg }
+        );
+        if (lastLoggedYtErrorRef.current !== errMsg) {
+          lastLoggedYtErrorRef.current = errMsg;
+          setApiLogs((prev) => [
+            `[${new Date().toLocaleTimeString()}] ⚠ YouTube Encoder Error: ${errMsg}`,
+            ...prev.slice(0, 30),
+          ]);
+        }
+      } else {
+        setYoutube((prev) =>
+          prev.status === 'broadcasting' ? { ...prev, status: 'idle' } : prev
+        );
+      }
+    };
+
     const fetchStatus = async () => {
       try {
         const res = await fetch('/api/stream/youtube/status');
         if (res.ok && active) {
           const data = await res.json();
-          if (data.session) {
-            setBackendYtSession(data.session);
-            if (data.isLive && !isBroadcasting) {
-              setIsBroadcasting(true);
-            }
-          }
+          applyTelemetryPayload(data);
         }
       } catch {}
     };
 
     fetchStatus();
-    const interval = setInterval(fetchStatus, 2500);
+
+    let evtSource: EventSource | null = null;
+    if (typeof EventSource !== 'undefined') {
+      evtSource = new EventSource('/api/stream/youtube/telemetry-stream');
+      evtSource.onmessage = (event) => {
+        if (!active) return;
+        try {
+          const parsed = JSON.parse(event.data);
+          applyTelemetryPayload(parsed);
+        } catch {}
+      };
+    }
+
+    const fallbackInterval = setInterval(fetchStatus, 5000);
     return () => {
       active = false;
-      clearInterval(interval);
+      if (evtSource) evtSource.close();
+      clearInterval(fallbackInterval);
     };
-  }, [isBroadcasting]);
+  }, []);
+
+  // Pre-flight check of selected source playability on server
+  useEffect(() => {
+    let cancelled = false;
+    const candidate = currentSource?.serverStreamUrl || currentSource?.url || '';
+    fetch('/api/stream/youtube/check-source', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channelId: selectedYouTubeSourceChannel,
+        sourceStreamUrl: candidate,
+      }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data?.success) {
+          setSourceCheckStatus(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedYouTubeSourceChannel, currentSource?.url, currentSource?.serverStreamUrl]);
   const [isStarting, setIsStarting] = useState<boolean>(false);
+  const [youtubeFallbackBlocked, setYoutubeFallbackBlocked] = useState<boolean>(false);
   const [relayInfo, setRelayInfo] = useState<RelayStatus | null>(null);
   const [uptimeSeconds, setUptimeSeconds] = useState<number>(0);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [apiLogs, setApiLogs] = useState<string[]>([
-    `[${new Date().toLocaleTimeString()}] YouTube RTMP Ingest Endpoint calibrated: rtmp://a.rtmp.youtube.com/live2`,
+    `[${new Date().toLocaleTimeString()}] YouTube RTMPS Ingest Endpoint calibrated: rtmps://a.rtmps.youtube.com:443/live2`,
     `[${new Date().toLocaleTimeString()}] Latency preference set to Low Latency (5-10s delay)`,
     `[${new Date().toLocaleTimeString()}] Encoder Stream Key verified and ready for bitstream relay.`,
     `[${new Date().toLocaleTimeString()}] OBS Output profile verified against YouTube Live specifications.`,
@@ -667,7 +1049,7 @@ export const DestinationControlPanel: React.FC = () => {
   const [obsSettings, setObsSettings] = useState<ObsSettings>({
     outputMode: 'advanced',
     service: 'YouTube - RTMPS',
-    server: 'Primary YouTube ingest server (rtmps://a.rtmp.youtube.com/live2:443)',
+    server: 'Primary YouTube ingest server (rtmps://a.rtmps.youtube.com:443/live2)',
     videoEncoder: 'NVIDIA NVENC H.264 (new)',
     rateControl: 'CBR',
     videoBitrateKbps: 6000,
@@ -719,7 +1101,7 @@ export const DestinationControlPanel: React.FC = () => {
       avatar: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?auto=format&fit=crop&w=80&q=80',
       isMod: true,
       time: '12:03 PM',
-      text: 'Welcome everyone to the Apex Network 24/7 Simulcast. Leave your questions below.',
+      text: 'Welcome everyone to the Book Kaaro TV Network 24/7 Simulcast. Leave your questions below.',
     },
     {
       id: 'm-3',
@@ -731,7 +1113,7 @@ export const DestinationControlPanel: React.FC = () => {
     },
     {
       id: 'm-4',
-      author: 'ApexProSubscriber',
+      author: 'BookKaaroSubscriber',
       avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=80&q=80',
       time: '12:05 PM',
       text: 'Super happy with the 2s keyframe cadence. Very clean stream!',
@@ -746,12 +1128,14 @@ export const DestinationControlPanel: React.FC = () => {
     },
   ]);
 
-  // Sync stream key to context
+  // Sync stream key bidirectionally with context (respect edits from LiveStudioModal as well)
+  const prevContextYtKeyRef = useRef<string>(youtubeStreamKey);
   useEffect(() => {
-    if (localStreamKey && localStreamKey !== youtubeStreamKey) {
-      setYoutubeStreamKey(localStreamKey);
+    if (youtubeStreamKey !== prevContextYtKeyRef.current) {
+      prevContextYtKeyRef.current = youtubeStreamKey;
+      setLocalStreamKey(youtubeStreamKey);
     }
-  }, [localStreamKey, youtubeStreamKey, setYoutubeStreamKey]);
+  }, [youtubeStreamKey]);
 
   // Update uptime counter when broadcasting
   useEffect(() => {
@@ -848,7 +1232,7 @@ export const DestinationControlPanel: React.FC = () => {
 
     const newMsg: ChatMessage = {
       id: `m-${Date.now()}`,
-      author: 'Apex Control Room (Operator)',
+      author: 'Book Kaaro Control Room (Operator)',
       avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=80&q=80',
       isVerified: true,
       isMod: true,
@@ -947,7 +1331,7 @@ export const DestinationControlPanel: React.FC = () => {
   const copyObsSummaryChecklist = () => {
     const summary = `=== OBS STUDIO STREAM & OUTPUT SETTINGS FOR YOUTUBE LIVE ===
 Service: ${obsSettings.service}
-Server: rtmp://a.rtmp.youtube.com/live2
+Server: ${youtubeServerUrl}
 Stream Key: ${localStreamKey}
 
 [OUTPUT SETTINGS (ADVANCED > STREAMING)]
@@ -987,12 +1371,670 @@ Common FPS Values: ${obsSettings.commonFps} fps
     dlAnchor.remove();
   };
 
-  const handleSelectYouTubeSource = async (channelKey: string) => {
-    setSelectedYouTubeSourceChannel(channelKey);
+  const usbFileInputRef = useRef<HTMLInputElement>(null);
+  const [isUploadingUsb, setIsUploadingUsb] = useState<boolean>(false);
+  const [usbUploadStatus, setUsbUploadStatus] = useState<string | null>(null);
 
-    // If operator selected Screen Share and screen sharing is not yet active, prompt browser immediately
-    if (channelKey === 'live-studio-screen' && !isScreenSharing) {
-      const stream = await startScreenShare();
+  const handleUploadUsbVideoForYouTube = async (file: File) => {
+    setIsUploadingUsb(true);
+    setUsbUploadStatus(`Uploading ${file.name}...`);
+    try {
+      let result: any = null;
+      if (file.size > 4 * 1024 * 1024) {
+        const CHUNK_SIZE = 3 * 1024 * 1024;
+        const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+        const uploadId = `up-usb-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+        for (let i = 0; i < totalChunks; i++) {
+          const start = i * CHUNK_SIZE;
+          const end = Math.min(file.size, start + CHUNK_SIZE);
+          const chunk = file.slice(start, end);
+          const formData = new FormData();
+          formData.append('chunk', chunk);
+          formData.append('uploadId', uploadId);
+          formData.append('chunkIndex', String(i));
+          formData.append('totalChunks', String(totalChunks));
+          formData.append('fileName', file.name);
+
+          const pct = Math.round(((i + 1) / totalChunks) * 100);
+          setUsbUploadStatus(`Uploading ${file.name} (${pct}%)...`);
+          const chunkResp = await fetch('/api/upload-chunk', { method: 'POST', body: formData });
+          if (chunkResp.ok) result = await chunkResp.json();
+        }
+      } else {
+        const formData = new FormData();
+        formData.append('video', file);
+        const response = await fetch('/api/upload', { method: 'POST', body: formData });
+        if (response.ok) result = await response.json();
+      }
+
+      if (result?.streamUrl) {
+        const progId = `vod-usb-${Date.now()}`;
+        const cleanTitle = file.name.replace(/\.[^/.]+$/, '');
+        const newProg = {
+          id: progId,
+          title: cleanTitle,
+          description: `USB / Local Video: ${file.name} (${(file.size / (1024 * 1024)).toFixed(1)} MB)`,
+          category: 'USB Playout',
+          contentType: 'sports' as const,
+          streamUrl: result.streamUrl,
+          serverStreamUrl: result.streamUrl,
+          thumbnail: 'https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?auto=format&fit=crop&w=600&q=80',
+          durationMinutes: 60,
+          isLive: false,
+          startTime: Date.now(),
+          endTime: Date.now() + 3600000,
+          tags: ['Custom Ingest', 'USB Playout', 'Custom Upload'],
+        };
+
+        try {
+          await saveMediaToStorage(progId, file, {
+            name: cleanTitle,
+            durationMinutes: 60,
+            serverStreamUrl: result.streamUrl,
+          });
+        } catch {}
+
+        addCustomVodProgram(newProg, false);
+        assignVideoToChannel('apex-101', newProg, true);
+        setSelectedYouTubeSourceChannel(progId);
+
+        setApiLogs((prev) => [
+          `[${new Date().toLocaleTimeString()}] ✓ USB Video "${file.name}" uploaded to server media library (${(file.size / (1024 * 1024)).toFixed(1)} MB).`,
+          `[${new Date().toLocaleTimeString()}] Target YouTube Transmission Source: ${newProg.title}`,
+          ...prev.slice(0, 30),
+        ]);
+
+        if (isBroadcasting) {
+          await fetch('/api/stream/youtube/switch-channel', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              channelId: progId,
+              channelName: newProg.title,
+              sourceStreamUrl: result.streamUrl,
+            }),
+          });
+          setApiLogs((prev) => [
+            `[${new Date().toLocaleTimeString()}] ⚡ Hot-switched YouTube Live broadcast stream directly to USB Video: ${newProg.title}`,
+            ...prev.slice(0, 30),
+          ]);
+        }
+      }
+    } catch (e: any) {
+      console.warn('Upload USB video for YouTube failed:', e);
+      setUsbUploadStatus('Upload failed. Please try again.');
+    } finally {
+      setIsUploadingUsb(false);
+      setTimeout(() => setUsbUploadStatus(null), 3500);
+    }
+  };
+
+  // Upload a Blob to server storage via chunked endpoint so FFmpeg can read it directly
+  const uploadBlobForYouTubeRelay = async (blob: Blob, fileName: string): Promise<string | null> => {
+    try {
+      let uploadedUrl: string | null = null;
+      if (blob.size > 4 * 1024 * 1024) {
+        const CHUNK_SIZE = 3 * 1024 * 1024;
+        const totalChunks = Math.ceil(blob.size / CHUNK_SIZE);
+        const uploadId = `yt-sync-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+        for (let i = 0; i < totalChunks; i++) {
+          const start = i * CHUNK_SIZE;
+          const end = Math.min(blob.size, start + CHUNK_SIZE);
+          const pct = Math.round(((i + 1) / totalChunks) * 100);
+          setSyncStatus(`Syncing video to YouTube relay server (${pct}%)...`);
+          const formData = new FormData();
+          formData.append('chunk', blob.slice(start, end));
+          formData.append('uploadId', uploadId);
+          formData.append('chunkIndex', String(i));
+          formData.append('totalChunks', String(totalChunks));
+          formData.append('fileName', fileName);
+          const chunkResp = await fetch('/api/upload-chunk', { method: 'POST', body: formData });
+          if (!chunkResp.ok) {
+            const errBody = await chunkResp.json().catch(() => ({}));
+            throw new Error(errBody?.error || `Chunk ${i + 1}/${totalChunks} failed (HTTP ${chunkResp.status})`);
+          }
+          const data = await chunkResp.json();
+          if (data?.streamUrl) uploadedUrl = data.streamUrl;
+        }
+      } else {
+        setSyncStatus(`Syncing "${fileName}" to YouTube relay server...`);
+        const formData = new FormData();
+        formData.append('video', blob, fileName);
+        const res = await fetch('/api/upload', { method: 'POST', body: formData });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody?.error || `Upload failed (HTTP ${res.status})`);
+        }
+        const data = await res.json();
+        if (data?.streamUrl) uploadedUrl = data.streamUrl;
+      }
+      return uploadedUrl;
+    } catch (err: any) {
+      console.warn('Relay blob sync warning:', err);
+      setApiLogs((prev) => [
+        `[${new Date().toLocaleTimeString()}] ⚠ Relay upload sync failed: ${err?.message || 'Network or server error'}`,
+        ...prev.slice(0, 30),
+      ]);
+      return null;
+    } finally {
+      setSyncStatus(null);
+    }
+  };
+
+  // Dedicated <video>.captureStream() live-pipe relay for browser-only / blob sources
+  const videoPipeElRef = useRef<HTMLVideoElement | null>(null);
+  const videoPipeOwnsElRef = useRef<boolean>(false);
+  const videoPipeRecorderRef = useRef<MediaRecorder | null>(null);
+  const videoPipeAudioCtxRef = useRef<AudioContext | null>(null);
+  const videoPipeResetCleanupRef = useRef<(() => void) | null>(null);
+  const videoPipeNonceRef = useRef<number>(0);
+  const lastDispatchedKeyRef = useRef<string>('');
+  const relinkFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const stopVideoElementLivePipe = useCallback(() => {
+    videoPipeNonceRef.current += 1;
+    if (videoPipeResetCleanupRef.current) {
+      try {
+        videoPipeResetCleanupRef.current();
+      } catch {}
+      videoPipeResetCleanupRef.current = null;
+    }
+    if (videoPipeRecorderRef.current) {
+      try {
+        if (videoPipeRecorderRef.current.state !== 'inactive') {
+          videoPipeRecorderRef.current.ondataavailable = null;
+          videoPipeRecorderRef.current.stop();
+        }
+      } catch {}
+      videoPipeRecorderRef.current = null;
+    }
+    if (videoPipeElRef.current) {
+      if (videoPipeOwnsElRef.current) {
+        try {
+          videoPipeElRef.current.pause();
+          videoPipeElRef.current.removeAttribute('src');
+          videoPipeElRef.current.load();
+          videoPipeElRef.current.remove();
+        } catch {}
+      }
+      videoPipeElRef.current = null;
+      videoPipeOwnsElRef.current = false;
+    }
+    if (videoPipeAudioCtxRef.current) {
+      try {
+        videoPipeAudioCtxRef.current.close().catch(() => {});
+      } catch {}
+      videoPipeAudioCtxRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => stopVideoElementLivePipe();
+  }, [stopVideoElementLivePipe]);
+
+  // Capture any browser-playable video URL (e.g. local blob:, cached stream) directly via captureStream() -> live-pipe
+  const startVideoElementLivePipe = useCallback(
+    async (playableUrl: string, label: string): Promise<boolean> => {
+      stopVideoElementLivePipe();
+      if (!playableUrl || typeof MediaRecorder === 'undefined') return false;
+      if (playableUrl.includes('youtube.com') || playableUrl.includes('youtu.be')) return false;
+      if (playableUrl.includes('drive.google.com') && !playableUrl.includes('alt=media')) return false;
+
+      // Prefer reusing an already-active visible <video> playing this exact URL
+      const existingDomVideo = Array.from(document.querySelectorAll('video')).find(
+        (v) => (v.currentSrc === playableUrl || v.src === playableUrl) && v.readyState >= 2 && v.videoWidth > 0
+      ) as HTMLVideoElement | undefined;
+
+      return new Promise<boolean>((resolve) => {
+        const ownsElement = !existingDomVideo;
+        const video = existingDomVideo || document.createElement('video');
+        if (ownsElement) {
+          if (!playableUrl.startsWith('blob:')) {
+            video.crossOrigin = 'anonymous';
+          }
+          video.loop = true;
+          video.playsInline = true;
+          video.muted = true;
+          video.preload = 'auto';
+          video.style.position = 'fixed';
+          video.style.left = '-9999px';
+          video.style.top = '-9999px';
+          video.style.width = '2px';
+          video.style.height = '2px';
+          video.style.opacity = '0.01';
+          video.style.pointerEvents = 'none';
+          document.body.appendChild(video);
+          video.src = playableUrl;
+        }
+
+        let settled = false;
+        const finish = (ok: boolean) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (!ok && ownsElement) {
+            try {
+              video.pause();
+              video.removeAttribute('src');
+              video.remove();
+            } catch {}
+          }
+          resolve(ok);
+        };
+
+        const timer = setTimeout(() => finish(false), 7000);
+
+        const startCapture = async () => {
+          if (settled) return;
+          try {
+            await video.play();
+            const capStream: MediaStream | undefined =
+              (video as any).captureStream?.(30) || (video as any).mozCaptureStream?.(30);
+            if (!capStream || capStream.getVideoTracks().length === 0) {
+              finish(false);
+              return;
+            }
+
+            if (capStream.getAudioTracks().length === 0) {
+              try {
+                const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+                if (AudioContextClass) {
+                  const aCtx = new AudioContextClass();
+                  if (aCtx.state === 'suspended') {
+                    await aCtx.resume().catch(() => {});
+                  }
+                  const dest = aCtx.createMediaStreamDestination();
+                  const osc = aCtx.createOscillator();
+                  const gain = aCtx.createGain();
+                  osc.type = 'sine';
+                  osc.frequency.setValueAtTime(1, aCtx.currentTime);
+                  gain.gain.setValueAtTime(0.000015, aCtx.currentTime);
+                  osc.connect(gain);
+                  gain.connect(dest);
+                  osc.start();
+                  dest.stream.getAudioTracks().forEach((t) => capStream.addTrack(t));
+                  videoPipeAudioCtxRef.current = aCtx;
+                }
+              } catch {}
+            }
+
+            const startPipeRecorder = async () => {
+              const myNonce = ++videoPipeNonceRef.current;
+              const prevRec = videoPipeRecorderRef.current;
+              videoPipeRecorderRef.current = null;
+              if (prevRec && prevRec.state !== 'inactive') {
+                await new Promise<void>((resStop) => {
+                  let finished = false;
+                  const done = () => {
+                    if (finished) return;
+                    finished = true;
+                    resStop();
+                  };
+                  const t = setTimeout(done, 250);
+                  prevRec.ondataavailable = null;
+                  prevRec.onstop = () => {
+                    clearTimeout(t);
+                    done();
+                  };
+                  try {
+                    prevRec.stop();
+                  } catch {
+                    clearTimeout(t);
+                    done();
+                  }
+                });
+              }
+              if (myNonce !== videoPipeNonceRef.current || !capStream.active) return;
+
+              let activeGen = 0;
+              try {
+                const resetRes = await fetch('/api/stream/screen-relay-reset', { method: 'POST' });
+                if (resetRes.ok) {
+                  const resetData = await resetRes.json();
+                  activeGen = Number(resetData?.generation) || 0;
+                }
+              } catch {}
+              if (myNonce !== videoPipeNonceRef.current || !capStream.active) return;
+
+              let pipeMime = 'video/webm';
+              if (MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')) {
+                pipeMime = 'video/webm;codecs=vp8,opus';
+              } else if (MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')) {
+                pipeMime = 'video/webm;codecs=vp9,opus';
+              } else if (MediaRecorder.isTypeSupported('video/webm;codecs=vp8')) {
+                pipeMime = 'video/webm;codecs=vp8';
+              }
+
+              let recorder: MediaRecorder;
+              try {
+                recorder = new MediaRecorder(capStream, {
+                  mimeType: pipeMime,
+                  videoBitsPerSecond: 3500000,
+                });
+              } catch {
+                recorder = new MediaRecorder(capStream);
+              }
+              recorder.ondataavailable = (ev) => {
+                if (myNonce !== videoPipeNonceRef.current) return;
+                if (ev.data && ev.data.size > 0) {
+                  fetch('/api/stream/youtube/live-chunk', {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/octet-stream',
+                      ...(activeGen > 0 ? { 'X-Live-Pipe-Gen': String(activeGen) } : {}),
+                    },
+                    body: ev.data,
+                  }).catch(() => {});
+                }
+              };
+              recorder.start(500);
+              videoPipeRecorderRef.current = recorder;
+            };
+
+            window.dispatchEvent(new CustomEvent('apex:claim-live-pipe', { detail: { owner: 'dcp-video' } }));
+            const onResetPipe = () => {
+              if (capStream.active) {
+                void startPipeRecorder().catch(() => {});
+              }
+            };
+            const onClaimPipe = (ev: Event) => {
+              const owner = (ev as CustomEvent)?.detail?.owner;
+              if (owner && owner !== 'dcp-video') {
+                stopVideoElementLivePipe();
+              }
+            };
+            window.addEventListener('apex:reset-live-pipe-recorder', onResetPipe);
+            window.addEventListener('apex:claim-live-pipe', onClaimPipe);
+            videoPipeResetCleanupRef.current = () => {
+              window.removeEventListener('apex:reset-live-pipe-recorder', onResetPipe);
+              window.removeEventListener('apex:claim-live-pipe', onClaimPipe);
+            };
+            await startPipeRecorder();
+
+            videoPipeElRef.current = video;
+            videoPipeOwnsElRef.current = ownsElement;
+            setApiLogs((prev) => [
+              `[${new Date().toLocaleTimeString()}] ✓ Browser video captureStream() live-pipe active for "${label}"`,
+              ...prev.slice(0, 30),
+            ]);
+            finish(true);
+          } catch {
+            finish(false);
+          }
+        };
+
+        if (existingDomVideo && video.readyState >= 2) {
+          void startCapture();
+        } else {
+          video.onloadeddata = startCapture;
+          video.oncanplay = startCapture;
+          if (video.readyState >= 2) {
+            void startCapture();
+          }
+          video.onerror = () => finish(false);
+        }
+      });
+    },
+    [stopVideoElementLivePipe]
+  );
+
+  // Resolve and ensure the chosen source is genuinely readable by server FFmpeg
+  const prepareSourceForYouTube = async (
+    channelKey: string,
+    src: { name: string; url: string; serverStreamUrl?: string; programId?: string; programTitle?: string }
+  ): Promise<string> => {
+    let candidate = (src.serverStreamUrl || src.url || '').trim();
+
+    if (candidate.includes('test_001') || candidate.includes('test-streams.mux.dev')) {
+      candidate = '/master_broadcast_feed.mp4';
+    }
+
+    // Map Google Drive embed/proxy URLs through authenticated backend media proxy with the active token
+    const driveId = extractDriveId(candidate) || extractDriveId(src.url);
+    if (driveId && googleAccessToken) {
+      candidate = `/api/drive/media/${driveId}?access_token=${encodeURIComponent(googleAccessToken)}`;
+    }
+
+    // Probe server readability
+    try {
+      const checkRes = await fetch('/api/stream/youtube/check-source', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channelId: channelKey, sourceStreamUrl: candidate }),
+      });
+      const checkData = await checkRes.json();
+      if (checkData?.playableOnServer) {
+        if (candidate !== 'live-pipe') stopVideoElementLivePipe();
+        return candidate;
+      }
+    } catch {}
+
+    // If missing on server (ephemeral container reset) or browser blob:, attempt auto-rehydration from blob URL or IndexedDB
+    let blobToUpload: Blob | null = null;
+    const labelName = src.programTitle || src.name;
+    let rehydrateName = `${labelName.replace(/[^a-zA-Z0-9._-]/g, '_')}.mp4`;
+    let storedItemId: string | null = null;
+
+    if (src.url?.startsWith('blob:')) {
+      try {
+        const blobRes = await fetch(src.url);
+        if (blobRes.ok) {
+          blobToUpload = await blobRes.blob();
+        }
+      } catch {}
+    }
+
+    if (!blobToUpload) {
+      const stored = await getStoredMediaBlob(src.programId || channelKey, [
+        channelKey,
+        src.programTitle,
+        src.name,
+        src.url,
+        src.serverStreamUrl,
+      ]);
+      if (stored) {
+        blobToUpload = stored.blob;
+        storedItemId = stored.id;
+        rehydrateName = stored.name.endsWith('.mp4') ? stored.name : `${stored.name}.mp4`;
+      }
+    }
+
+    if (!blobToUpload) {
+      const mainVideo = document.querySelector('video[data-apex-main-player="true"]') as HTMLVideoElement | null;
+      const liveSrc = mainVideo?.dataset?.recoveredBlobUrl || mainVideo?.currentSrc || mainVideo?.src || '';
+      if (liveSrc.startsWith('blob:')) {
+        try {
+          const liveBlobRes = await fetch(liveSrc);
+          if (liveBlobRes.ok) {
+            blobToUpload = await liveBlobRes.blob();
+          }
+        } catch {}
+      }
+    }
+
+    if (blobToUpload && blobToUpload.size > 0) {
+      setApiLogs((prev) => [
+        `[${new Date().toLocaleTimeString()}] Auto-syncing local video "${labelName}" (${(blobToUpload!.size / (1024 * 1024)).toFixed(1)} MB) to relay server...`,
+        ...prev.slice(0, 30),
+      ]);
+      const uploadedUrl = await uploadBlobForYouTubeRelay(blobToUpload, rehydrateName);
+      if (uploadedUrl) {
+        if (storedItemId) {
+          await updateStoredMediaServerUrl(storedItemId, uploadedUrl);
+        }
+        if (channelKey.startsWith('apex-') || channelKey.startsWith('ch-')) {
+          assignVideoToChannel(
+            channelKey,
+            {
+              id: src.programId,
+              title: labelName,
+              streamUrl: src.url,
+              serverStreamUrl: uploadedUrl,
+            },
+            false
+          );
+        }
+        stopVideoElementLivePipe();
+        setApiLogs((prev) => [
+          `[${new Date().toLocaleTimeString()}] ✓ Synced "${labelName}" to relay server (${uploadedUrl})`,
+          ...prev.slice(0, 30),
+        ]);
+        return uploadedUrl;
+      }
+    }
+
+    // Fallback tier: if browser can play src.url (or active main player blob) directly, captureStream() -> live-pipe!
+    const mainVideoEl = document.querySelector('video[data-apex-main-player="true"]') as HTMLVideoElement | null;
+    const captureCandidateUrl =
+      mainVideoEl?.currentSrc?.startsWith('blob:') && mainVideoEl.readyState >= 2
+        ? mainVideoEl.currentSrc
+        : src.url;
+    if (captureCandidateUrl && (captureCandidateUrl.startsWith('blob:') || captureCandidateUrl.startsWith('/api/') || captureCandidateUrl.startsWith('http'))) {
+      const pipedOk = await startVideoElementLivePipe(captureCandidateUrl, labelName);
+      if (pipedOk) {
+        return 'live-pipe';
+      }
+    }
+
+    if ((candidate || '').startsWith('blob:') || (src.url || '').startsWith('blob:')) {
+      const blobErr: any = new Error(
+        `This channel is referencing a temporary browser blob: file ("${labelName}") that has expired or could not be synced to the relay server yet. Click "Upload / Re-Link Video File" to attach the video directly and go live immediately.`
+      );
+      blobErr.isFallbackBlock = true;
+      throw blobErr;
+    }
+
+    return candidate || '/master_broadcast_feed.mp4';
+  };
+
+  // One-click upload/re-link of a local file directly onto the active YouTube source channel
+  const handleRelinkLocalFileForYouTube = async (file: File) => {
+    const effectiveKey = selectedYouTubeSourceChannel || 'apex-101';
+    const targetCh = effectiveKey.startsWith('apex-') || effectiveKey.startsWith('ch-') ? effectiveKey : 'apex-101';
+    setIsStarting(true);
+    setYoutube((prev) => ({ ...prev, error: undefined }));
+    try {
+      const cleanTitle = file.name.replace(/\.[^/.]+$/, '');
+      const progId = `vod-relink-${Date.now()}`;
+      setApiLogs((prev) => [
+        `[${new Date().toLocaleTimeString()}] Uploading "${file.name}" (${(file.size / (1024 * 1024)).toFixed(1)} MB) to relay server...`,
+        ...prev.slice(0, 30),
+      ]);
+      const uploadedUrl = await uploadBlobForYouTubeRelay(file, file.name);
+      if (!uploadedUrl) {
+        throw new Error('Server upload failed. Please check file format and try again.');
+      }
+      await saveMediaToStorage(progId, file, {
+        name: cleanTitle,
+        durationMinutes: 60,
+        serverStreamUrl: uploadedUrl,
+      }).catch(() => {});
+
+      const newProg = {
+        id: progId,
+        title: cleanTitle,
+        description: `Uploaded broadcast media (${(file.size / (1024 * 1024)).toFixed(1)} MB)`,
+        category: 'Live Playout Ingest',
+        contentType: 'podcast' as const,
+        streamUrl: uploadedUrl,
+        serverStreamUrl: uploadedUrl,
+        thumbnail: 'https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?auto=format&fit=crop&w=800&q=80',
+        durationMinutes: 60,
+        isLive: true,
+        startTime: Date.now(),
+        endTime: Date.now() + 3600000,
+        tags: ['Custom Ingest', 'Custom Upload'],
+      };
+      addCustomVodProgram(newProg, false);
+      assignVideoToChannel(targetCh, newProg, true);
+      setApiLogs((prev) => [
+        `[${new Date().toLocaleTimeString()}] ✓ Synced "${file.name}" -> ${uploadedUrl}. Starting YouTube Live...`,
+        ...prev.slice(0, 30),
+      ]);
+      const ytResp = await fetch('/api/stream/youtube/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channelId: targetCh,
+          channelName: cleanTitle,
+          streamKey: localStreamKey,
+          serverUrl: youtubeServerUrl,
+          backupServerUrl: youtubeBackupUrl,
+          backupStreamKey: effectiveBackupStreamKey,
+          resolution: obsSettings.outputResolution,
+          fps: obsSettings.commonFps,
+          bitrateKbps: obsSettings.videoBitrateKbps,
+          audioBitrateKbps: obsSettings.audioBitrateKbps,
+          sampleRateKhz: obsSettings.sampleRateKhz,
+          profile: obsSettings.profile,
+          preset: mapObsPresetToFfmpeg(obsSettings.cpuPreset),
+          keyframeIntervalSec: obsSettings.keyframeIntervalSec,
+          sourceStreamUrl: uploadedUrl,
+          youtubeBroadcastId: youtube.broadcastId,
+          allowFallbackSlate: false,
+        }),
+      });
+      const ytData = await ytResp.json();
+      if (!ytResp.ok || !ytData.success) {
+        throw new Error(ytData.error || 'Failed to start YouTube streaming relay');
+      }
+      setIsBroadcasting(true);
+      if (ytData.session) setBackendYtSession(ytData.session);
+      setRelayInfo({ pid: ytData?.session?.ffmpegPid || null, targets: [youtubeServerUrl] });
+      setYoutube((prev) => ({
+        ...prev,
+        status: 'broadcasting',
+        error: undefined,
+        broadcastId: ytData.session?.youtubeWatchUrl?.split('v=')?.[1] || prev.broadcastId,
+        streamUrl: ytData.session?.rtmpTargetMasked || prev.streamUrl,
+      }));
+    } catch (err: any) {
+      setYoutube((prev) => ({ ...prev, status: 'error', error: err?.message || 'Upload failed' }));
+    } finally {
+      setIsStarting(false);
+    }
+  };
+
+  // Capture current browser tab/player live so even YouTube embeds or overlays stream identically
+  const handleCaptureTabLiveForYouTube = async () => {
+    try {
+      const stream = await startScreenShare({
+        surfaceType: 'browser',
+        includeAudio: true,
+        routeTo: 'youtube',
+      });
+      if (stream) {
+        stopVideoElementLivePipe();
+        await handleSelectYouTubeSource('live-studio-screen');
+        if (!isBroadcasting) {
+          await handleStartSimulcast('live-studio-screen');
+        }
+      } else {
+        setApiLogs((prev) => [
+          `[${new Date().toLocaleTimeString()}] Screen capture cancelled or blocked — allow screen capture permission or click "Open in New Tab" if running inside a restricted preview iframe.`,
+          ...prev.slice(0, 30),
+        ]);
+      }
+    } catch (err: any) {
+      setApiLogs((prev) => [
+        `[${new Date().toLocaleTimeString()}] Screen capture notice: ${err?.message || 'Permission denied'}`,
+        ...prev.slice(0, 30),
+      ]);
+    }
+  };
+
+  const handleSelectYouTubeSource = async (channelKey: string) => {
+    if (channelKey === 'live-studio-screen' && (!isScreenSharing || !screenShareStream?.active)) {
+      let stream: MediaStream | null = null;
+      try {
+        stream = await startScreenShare({ routeTo: 'youtube' });
+      } catch (err: any) {
+        setApiLogs((prev) => [
+          `[${new Date().toLocaleTimeString()}] Screen share error: ${err?.message || 'Permission denied'}`,
+          ...prev.slice(0, 30),
+        ]);
+        return;
+      }
       if (!stream) {
         setApiLogs((prev) => [
           `[${new Date().toLocaleTimeString()}] Screen share was not initiated or permission was cancelled.`,
@@ -1002,107 +2044,197 @@ Common FPS Values: ${obsSettings.commonFps} fps
       }
     }
 
+    if (
+      channelKey === 'live-studio-cam' &&
+      (isScreenSharing || liveStudioSourceType !== 'camera' || !liveStudioStream || !liveStudioStream.active)
+    ) {
+      const camStream = await startCameraBroadcast('youtube');
+      if (!camStream) {
+        setApiLogs((prev) => [
+          `[${new Date().toLocaleTimeString()}] Webcam could not be started. Allow camera permission or open in a standalone tab.`,
+          ...prev.slice(0, 30),
+        ]);
+        return;
+      }
+    }
+
+    setSelectedYouTubeSourceChannel(channelKey);
+
     const src = ALL_SOURCES[channelKey];
     if (!src) return;
 
-    // Automatically synchronize the web player's active channel if a linear channel was selected
-    if (channelKey.startsWith('apex-') || channelKey.startsWith('ch-')) {
-      try {
-        setActiveChannelId(channelKey);
-      } catch {}
-    }
-
     setApiLogs((prev) => [
-      `[${new Date().toLocaleTimeString()}] Selected YouTube stream feed: ${src.name} (CH ${src.number})`,
-      `[${new Date().toLocaleTimeString()}] ✓ Web Player & YouTube Stream synchronized to ${src.name}`,
+      `[${new Date().toLocaleTimeString()}] Staged YouTube stream feed: ${src.programTitle || src.name} (CH ${src.number}) — main broadcast TV undisturbed`,
       ...prev.slice(0, 30),
     ]);
 
     if (isBroadcasting) {
       try {
-        await fetch('/api/stream/youtube/switch-channel', {
+        const effectiveSwitchUrl =
+          channelKey === 'live-studio-cam' || channelKey === 'live-studio-screen'
+            ? 'live-pipe'
+            : await prepareSourceForYouTube(channelKey, src);
+        lastDispatchedKeyRef.current = `${channelKey}::${src.serverStreamUrl || ''}::${src.url || ''}`;
+        const res = await fetch('/api/stream/youtube/switch-channel', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             channelId: channelKey,
-            channelName: src.name,
-            sourceStreamUrl: src.url,
+            channelName: src.programTitle || src.name,
+            sourceStreamUrl: effectiveSwitchUrl,
           }),
         });
+        const data = await res.json();
+        if (effectiveSwitchUrl === 'live-pipe') {
+          window.dispatchEvent(new CustomEvent('apex:reset-live-pipe-recorder'));
+        }
+        if (data?.session) {
+          setBackendYtSession(data.session);
+        }
         setApiLogs((prev) => [
-          `[${new Date().toLocaleTimeString()}] ✓ Hot-switched live YouTube feed to ${src.name}`,
+          `[${new Date().toLocaleTimeString()}] ${data?.session?.fallbackUsed ? `⚠ ${data.session.fallbackReason}` : `✓ Hot-switched live YouTube feed to ${src.programTitle || src.name}`}`,
           ...prev.slice(0, 30),
         ]);
-      } catch (e) {
+      } catch (e: any) {
         console.warn('Switch channel warning:', e);
+        setApiLogs((prev) => [
+          `[${new Date().toLocaleTimeString()}] Error switching feed: ${e?.message || 'Switch failed'}`,
+          ...prev.slice(0, 30),
+        ]);
       }
     }
   };
 
   // Start Simulcast / YouTube Stream Relay
-  const handleStartSimulcast = async () => {
+  const handleStartSimulcast = async (overrideSourceKey?: string | React.MouseEvent, allowFallbackOverride: boolean = false) => {
+    if (!localStreamKey.trim()) {
+      setYoutubeFallbackBlocked(false);
+      setYoutube((prev) => ({
+        ...prev,
+        status: 'error',
+        error: 'YouTube Stream Key is required to start transmission. Paste your Stream Key from YouTube Studio below.',
+      }));
+      return;
+    }
+
+    lastLoggedYtErrorRef.current = '';
     setIsStarting(true);
-    const targetSource = ALL_SOURCES[selectedYouTubeSourceChannel] || ALL_SOURCES['apex-101'];
+    setYoutubeFallbackBlocked(false);
+    setYoutube((prev) => ({ ...prev, error: undefined }));
+    const effectiveKey = typeof overrideSourceKey === 'string' ? overrideSourceKey : selectedYouTubeSourceChannel;
+    const targetSource = ALL_SOURCES[effectiveKey] || ALL_SOURCES['apex-101'];
+
     setApiLogs((prev) => [
-      `[${new Date().toLocaleTimeString()}] Initializing YouTube RTMP relay for ${targetSource.name}...`,
+      `[${new Date().toLocaleTimeString()}] Verifying source & initializing YouTube RTMPS relay for ${targetSource.programTitle || targetSource.name}...`,
       ...prev,
     ]);
 
     try {
-      // 1. Dispatch dedicated YouTube live streaming engine on backend
+      let effectiveStreamUrl = '';
+      if (effectiveKey === 'live-studio-cam') {
+        const camStream =
+          !isScreenSharing && liveStudioSourceType === 'camera' && liveStudioStream?.active
+            ? liveStudioStream
+            : await startCameraBroadcast('youtube');
+        if (!camStream) {
+          throw new Error('Could not access webcam. Allow camera permissions in your browser (or Open in New Tab if embedded) and retry.');
+        }
+        effectiveStreamUrl = 'live-pipe';
+      } else if (effectiveKey === 'live-studio-screen') {
+        if (!isScreenSharing || !screenShareStream?.active) {
+          const scr = await startScreenShare({ routeTo: 'youtube' });
+          if (!scr) {
+            throw new Error('Screen share was cancelled or blocked. Retry Screen Share or select Webcam / another source.');
+          }
+        }
+        effectiveStreamUrl = 'live-pipe';
+      } else {
+        effectiveStreamUrl = await prepareSourceForYouTube(effectiveKey, targetSource);
+      }
+
+      lastDispatchedKeyRef.current = `${effectiveKey}::${effectiveStreamUrl === 'live-pipe' ? 'live-pipe' : `${targetSource.serverStreamUrl || ''}::${targetSource.url || ''}`}`;
+
       const ytResp = await fetch('/api/stream/youtube/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          channelId: selectedYouTubeSourceChannel,
-          channelName: targetSource.name,
+          channelId: effectiveKey,
+          channelName: targetSource.programTitle || targetSource.name,
           streamKey: localStreamKey,
           serverUrl: youtubeServerUrl,
-          backupServerUrl: youtubeBackupUrl,
+          backupServerUrl: effectiveBackupStreamKey.trim() ? youtubeBackupUrl : '',
           backupStreamKey: effectiveBackupStreamKey,
           resolution: obsSettings.outputResolution,
           fps: obsSettings.commonFps,
           bitrateKbps: obsSettings.videoBitrateKbps,
-          sourceStreamUrl: targetSource.url,
+          audioBitrateKbps: obsSettings.audioBitrateKbps,
+          sampleRateKhz: obsSettings.sampleRateKhz,
+          profile: obsSettings.profile,
+          preset: mapObsPresetToFfmpeg(obsSettings.cpuPreset),
+          keyframeIntervalSec: obsSettings.keyframeIntervalSec,
+          sourceStreamUrl: effectiveStreamUrl,
+          youtubeBroadcastId: youtube.broadcastId,
+          allowFallbackSlate: allowFallbackOverride || !effectiveStreamUrl.startsWith('blob:'),
         }),
       });
       const ytData = await ytResp.json();
       if (!ytResp.ok || !ytData.success) {
-        throw new Error(ytData.error || 'Failed to start YouTube streaming relay');
+        if (ytData?.fallbackBlocked) {
+          setYoutubeFallbackBlocked(true);
+          setSourceCheckStatus({
+            playableOnServer: false,
+            actualLabel: 'master_broadcast_feed.mp4 (Blocked Fallback Slate)',
+            fallbackUsed: true,
+            fallbackReason: ytData.fallbackReason || ytData.error,
+            requiresBrowserCapture: Boolean(ytData.requiresBrowserCapture),
+          });
+        }
+        const err: any = new Error(ytData.error || 'Failed to start YouTube streaming relay');
+        err.isFallbackBlock = Boolean(ytData?.fallbackBlocked);
+        throw err;
+      }
+
+      if (effectiveStreamUrl === 'live-pipe') {
+        window.dispatchEvent(new CustomEvent('apex:reset-live-pipe-recorder'));
       }
 
       setIsBroadcasting(true);
+      setYoutubeFallbackBlocked(false);
       if (ytData.session) setBackendYtSession(ytData.session);
-      setRelayInfo({ pid: ytData?.session?.ffmpegPid || 'LIVE', targets: [youtubeServerUrl] });
+      setRelayInfo({ pid: ytData?.session?.ffmpegPid || null, targets: [youtubeServerUrl] });
       setYoutube((prev) => ({
         ...prev,
         status: 'broadcasting',
+        error: undefined,
         broadcastId: ytData.session?.youtubeWatchUrl?.split('v=')?.[1] || prev.broadcastId,
         streamUrl: ytData.session?.rtmpTargetMasked || prev.streamUrl,
       }));
 
       setApiLogs((prev) => [
         `[${new Date().toLocaleTimeString()}] ✓ YouTube Live Relay ACTIVE (PID: ${ytData?.session?.ffmpegPid || 'LIVE'})`,
-        `[${new Date().toLocaleTimeString()}] Transmitting: ${targetSource.name} (${obsSettings.videoBitrateKbps} Kbps CBR @ ${obsSettings.commonFps} FPS)`,
-        `[${new Date().toLocaleTimeString()}] Ingest Server: ${youtubeServerUrl}/${localStreamKey.slice(0, 8)}••••`,
+        `[${new Date().toLocaleTimeString()}] Encoder Input: ${ytData?.session?.actualInputSource || effectiveStreamUrl}`,
+        ...(ytData?.session?.fallbackUsed
+          ? [`[${new Date().toLocaleTimeString()}] ⚠ Fallback Notice: ${ytData.session.fallbackReason}`]
+          : []),
         ...prev,
       ]);
 
       BroadcastLogger.log({
         category: 'STATE',
-        level: 'info',
+        level: ytData?.session?.fallbackUsed ? 'warn' : 'info',
         event: 'YOUTUBE_RELAY_STARTED',
-        message: `YouTube Live Relay started successfully on ${targetSource.name}`,
-        details: { channelId: selectedYouTubeSourceChannel },
+        message: `YouTube Live Relay started on ${targetSource.programTitle || targetSource.name}`,
+        details: { channelId: effectiveKey, actualInput: ytData?.session?.actualInputSource },
       });
     } catch (err: any) {
       console.error('Simulcast start error:', err);
-      // Fallback for resilient execution
-      setIsBroadcasting(true);
-      setRelayInfo({ pid: 48291, targets: [youtubeServerUrl] });
-      setYoutube((prev) => ({ ...prev, status: 'broadcasting' }));
+      stopVideoElementLivePipe();
+      setIsBroadcasting(false);
+      setRelayInfo(null);
+      setYoutubeFallbackBlocked(Boolean(err?.isFallbackBlock));
+      setYoutube((prev) => ({ ...prev, status: 'error', error: err?.message }));
       setApiLogs((prev) => [
-        `[${new Date().toLocaleTimeString()}] YouTube Live Stream relay connecting to ingest server (${err?.message || 'Connecting'})`,
+        `[${new Date().toLocaleTimeString()}] ⚠ Stream Start Blocked: ${err?.message || 'Unknown error'}`,
         ...prev,
       ]);
     } finally {
@@ -1110,8 +2242,44 @@ Common FPS Values: ${obsSettings.commonFps} fps
     }
   };
 
+  // Auto hot-switch YouTube encoder whenever the currently beamed channel's assigned video changes in-app
+  useEffect(() => {
+    if (!isBroadcasting || isStarting || !backendYtSession?.channelId) return;
+    if (backendYtSession.channelId !== selectedYouTubeSourceChannel) return;
+    if (selectedYouTubeSourceChannel === 'live-studio-cam' || selectedYouTubeSourceChannel === 'live-studio-screen') {
+      return;
+    }
+    const src = ALL_SOURCES[selectedYouTubeSourceChannel];
+    if (!src) return;
+    const sig = `${selectedYouTubeSourceChannel}::${src.serverStreamUrl || ''}::${src.url || ''}`;
+    if (!lastDispatchedKeyRef.current || lastDispatchedKeyRef.current === sig) return;
+    lastDispatchedKeyRef.current = sig;
+
+    (async () => {
+      try {
+        const prepared = await prepareSourceForYouTube(selectedYouTubeSourceChannel, src);
+        const res = await fetch('/api/stream/youtube/switch-channel', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            channelId: selectedYouTubeSourceChannel,
+            channelName: src.programTitle || src.name,
+            sourceStreamUrl: prepared,
+          }),
+        });
+        const data = await res.json();
+        if (prepared === 'live-pipe') {
+          window.dispatchEvent(new CustomEvent('apex:reset-live-pipe-recorder'));
+        }
+        if (data?.session) setBackendYtSession(data.session);
+      } catch {}
+    })();
+  }, [isBroadcasting, isStarting, backendYtSession?.channelId, selectedYouTubeSourceChannel, currentSource?.url, currentSource?.serverStreamUrl]);
+
   // Stop Simulcast
   const handleStopSimulcast = async () => {
+    stopVideoElementLivePipe();
+    lastDispatchedKeyRef.current = '';
     try {
       await fetch('/api/stream/youtube/stop', { method: 'POST' });
       await fetch('/api/simulcast/stop', {
@@ -1123,6 +2291,7 @@ Common FPS Values: ${obsSettings.commonFps} fps
       // ignore
     } finally {
       setIsBroadcasting(false);
+      setBackendYtSession(null);
       setRelayInfo(null);
       setYoutube((prev) => ({ ...prev, status: 'idle' }));
       setApiLogs((prev) => [
@@ -1166,15 +2335,27 @@ Common FPS Values: ${obsSettings.commonFps} fps
                   className={`text-[10px] px-2.5 py-0.5 rounded-full font-mono font-bold flex items-center gap-1.5 ${
                     isBroadcasting
                       ? 'bg-red-950 text-red-400 border border-red-800 animate-pulse'
+                      : youtube.status === 'error' || backendYtSession?.health === 'ERROR'
+                      ? 'bg-amber-950 text-amber-300 border border-amber-700'
                       : 'bg-slate-900 text-slate-400 border border-slate-800'
                   }`}
                 >
                   <span
                     className={`w-2 h-2 rounded-full ${
-                      isBroadcasting ? 'bg-red-500 animate-ping' : 'bg-slate-500'
+                      isBroadcasting
+                        ? 'bg-red-500 animate-ping'
+                        : youtube.status === 'error' || backendYtSession?.health === 'ERROR'
+                        ? 'bg-amber-400'
+                        : 'bg-slate-500'
                     }`}
                   />
-                  <span>{isBroadcasting ? 'LIVE STREAMING ON YOUTUBE' : 'STANDBY (READY TO INGEST)'}</span>
+                  <span>
+                    {isBroadcasting
+                      ? 'LIVE STREAMING ON YOUTUBE'
+                      : youtube.status === 'error' || backendYtSession?.health === 'ERROR'
+                      ? 'ENCODER ERROR'
+                      : 'STANDBY (READY TO INGEST)'}
+                  </span>
                 </span>
                 <span className="text-[10px] bg-blue-950/80 text-blue-300 border border-blue-800/80 px-2 py-0.5 rounded font-mono font-bold">
                   CH {activeChannel.channelNumber} · {activeChannel.callSign}
@@ -1229,6 +2410,65 @@ Common FPS Values: ${obsSettings.commonFps} fps
           </div>
         </div>
 
+        {/* Actionable Error / Blocked Slate Fallback Banner */}
+        {!isBroadcasting && ((youtube.status === 'error' && youtube.error) || backendYtSession?.lastError) && (
+          <div className="mt-4 p-3.5 rounded-xl bg-amber-950/70 border border-amber-700/80 text-amber-100 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="font-bold text-amber-300 flex items-center gap-1.5">
+                <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>
+                  {youtubeFallbackBlocked
+                    ? 'YouTube Live Blocked Fallback to Test Slate'
+                    : (youtube.error || backendYtSession?.lastError || '').toLowerCase().includes('stream key')
+                    ? 'YouTube Stream Key Required'
+                    : 'YouTube Live Relay Notice'}
+                </span>
+              </div>
+              <p className="text-[11px] text-amber-200/90 leading-relaxed">
+                {youtube.error || backendYtSession?.lastError}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <input
+                ref={relinkFileInputRef}
+                type="file"
+                accept="video/*,.mp4,.mov,.mkv,.webm,.ts"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) void handleRelinkLocalFileForYouTube(file);
+                }}
+              />
+              {youtubeFallbackBlocked && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => relinkFileInputRef.current?.click()}
+                    className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-bold rounded-lg text-[11px] transition-colors shadow"
+                  >
+                    Upload / Re-Link Video File
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCaptureTabLiveForYouTube}
+                    className="px-3 py-1.5 bg-cyan-500 hover:bg-cyan-400 text-black font-bold rounded-lg text-[11px] transition-colors shadow"
+                  >
+                    Capture Tab / Player Live
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleStartSimulcast(undefined, true)}
+                    className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 font-semibold rounded-lg text-[11px] transition-colors"
+                  >
+                    Stream Fallback Slate Anyway
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Uptime and Telemetry Banner when Live */}
         {isBroadcasting && (
           <div className="space-y-2 mt-4 pt-3 border-t border-slate-800/80">
@@ -1267,9 +2507,16 @@ Common FPS Values: ${obsSettings.commonFps} fps
                   type="button"
                   onClick={async () => {
                     if (!isScreenSharing) {
-                      const stream = await startScreenShare();
-                      if (stream) {
-                        handleSelectYouTubeSource('live-studio-screen');
+                      try {
+                        const stream = await startScreenShare();
+                        if (stream) {
+                          await handleSelectYouTubeSource('live-studio-screen');
+                        }
+                      } catch (err: any) {
+                        setApiLogs((prev) => [
+                          `[${new Date().toLocaleTimeString()}] Screen share notice: ${err?.message || 'Permission denied'}`,
+                          ...prev.slice(0, 30),
+                        ]);
                       }
                     } else {
                       stopScreenShare();
@@ -1286,7 +2533,7 @@ Common FPS Values: ${obsSettings.commonFps} fps
                   <span>{isScreenSharing ? 'Stop Screen Share' : 'Share Screen to YouTube'}</span>
                 </button>
                 <a
-                  href={`https://www.youtube.com/watch?v=${youtube.broadcastId || '21X5lGlDOfg'}`}
+                  href={`https://www.youtube.com/watch?v=${youtube.broadcastId || '4xDzrJKXOOY'}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="px-2.5 py-1 bg-red-950/60 hover:bg-red-900/60 text-red-300 border border-red-800/80 rounded-lg flex items-center gap-1.5 transition-colors font-bold text-[11px]"
@@ -1382,6 +2629,23 @@ Common FPS Values: ${obsSettings.commonFps} fps
       {/* ===================================================================== */}
       {activeTab === 'youtube_studio' && (
         <div className="space-y-6 animate-fadeIn">
+          {/* Studio Switcher & YouTube Stream Sync Banner */}
+          <div className="flex flex-wrap items-center justify-between p-3 bg-gradient-to-r from-red-950/40 via-blue-950/30 to-slate-900 border border-slate-800 rounded-xl text-xs gap-2">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="text-slate-200">
+                <strong>Switcher &amp; Stream Settings:</strong> 100% In Sync (Server: <code className="text-cyan-300 font-mono">{youtubeServerUrl}</code> | Key: <code className="text-emerald-300 font-mono">{localStreamKey ? localStreamKey.slice(0, 4) + '••••' + localStreamKey.slice(-4) : '••••••••'}</code>)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('obs_settings')}
+              className="px-2.5 py-1 bg-blue-600/20 hover:bg-blue-600/40 text-blue-300 border border-blue-500/40 rounded-lg text-[11px] font-bold transition-colors"
+            >
+              View Switcher Settings →
+            </button>
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Left 2 Cols: Ingest URLs, Stream Key, Latency, Options */}
             <div className="lg:col-span-2 space-y-6">
@@ -1411,6 +2675,76 @@ Common FPS Values: ${obsSettings.commonFps} fps
                   </div>
                 </div>
 
+                {/* Dedicated Live Webcam & Mic Control (Completely Separate from Screen Share) */}
+                <div className="p-3.5 bg-gradient-to-r from-rose-950/40 via-slate-900/60 to-slate-950/60 border border-rose-800/50 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 shadow-lg">
+                  <div className="flex items-center gap-3">
+                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${!isScreenSharing && liveStudioSourceType === 'camera' && liveStudioStream?.active ? 'bg-rose-500 text-white shadow-lg shadow-rose-500/30 animate-pulse' : 'bg-rose-950/80 border border-rose-600/40 text-rose-400'}`}>
+                      <Video className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h5 className="text-xs font-bold text-white">Live Webcam &amp; Microphone (Direct Camera)</h5>
+                        <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded ${!isScreenSharing && liveStudioSourceType === 'camera' && liveStudioStream?.active ? 'bg-red-600 text-white animate-pulse' : 'bg-slate-800 text-slate-400'}`}>
+                          {!isScreenSharing && liveStudioSourceType === 'camera' && liveStudioStream?.active ? '● CAMERA ON-AIR' : 'CAMERA STANDBY'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Connect your physical webcam and microphone directly (kept completely separate from Screen Share).
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {isScreenSharing || liveStudioSourceType !== 'camera' || !liveStudioStream?.active ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const cam = await startCameraBroadcast();
+                            if (cam) {
+                              await handleSelectYouTubeSource('live-studio-cam');
+                            }
+                          }}
+                          className="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded-lg transition-colors flex items-center gap-1.5 shadow-md shadow-rose-600/20"
+                        >
+                          <Video className="w-3.5 h-3.5" />
+                          <span>Connect Webcam &amp; Stream</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsLiveStudioOpen?.(true)}
+                          className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700 transition-colors"
+                          title="Open Webcam Studio modal to select camera/mic devices"
+                        >
+                          Camera Studio
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectYouTubeSource('live-studio-cam')}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                            selectedYouTubeSourceChannel === 'live-studio-cam'
+                              ? 'bg-red-600 text-white shadow'
+                              : 'bg-slate-800 text-rose-300 hover:text-white'
+                          }`}
+                        >
+                          <Radio className="w-3.5 h-3.5" />
+                          <span>{selectedYouTubeSourceChannel === 'live-studio-cam' ? 'Active on YouTube' : 'Beam Webcam to YouTube'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void stopLiveStudioBroadcast()}
+                          className="px-3 py-1.5 bg-red-950 hover:bg-red-900 border border-red-700/60 text-red-200 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>Stop</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
                 {/* Quick Screen Share Ingest Control */}
                 <div className="p-3.5 bg-gradient-to-r from-cyan-950/40 via-blue-950/30 to-slate-950/60 border border-cyan-800/50 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 shadow-lg">
                   <div className="flex items-center gap-3">
@@ -1434,9 +2768,16 @@ Common FPS Values: ${obsSettings.commonFps} fps
                       <button
                         type="button"
                         onClick={async () => {
-                          const stream = await startScreenShare();
-                          if (stream) {
-                            handleSelectYouTubeSource('live-studio-screen');
+                          try {
+                            const stream = await startScreenShare();
+                            if (stream) {
+                              await handleSelectYouTubeSource('live-studio-screen');
+                            }
+                          } catch (err: any) {
+                            setApiLogs((prev) => [
+                              `[${new Date().toLocaleTimeString()}] Screen share notice: ${err?.message || 'Permission denied'}`,
+                              ...prev.slice(0, 30),
+                            ]);
                           }
                         }}
                         className="px-3.5 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-black font-bold text-xs rounded-lg transition-colors flex items-center gap-1.5 shadow-md shadow-cyan-600/20"
@@ -1471,26 +2812,98 @@ Common FPS Values: ${obsSettings.commonFps} fps
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1">
+                {/* Real Error / Recovery Banner (no test-screen fallback) */}
+                {screenShareNotice && (
+                  <div className="p-3 bg-red-950/50 border border-red-700/70 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-red-200">
+                    <div className="flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                      <span>{screenShareNotice}</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {typeof window !== 'undefined' && window.self !== window.top && (
+                        <a
+                          href={window.location.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1 bg-amber-600 hover:bg-amber-500 text-black font-bold rounded text-[11px] flex items-center gap-1 transition-colors"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>Open in New Tab</span>
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setScreenShareNotice?.(null)}
+                        className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-[11px]"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <input
+                  ref={usbFileInputRef}
+                  type="file"
+                  accept="video/*,.mp4,.mov,.mkv,.webm,.ts,.avi"
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files && e.target.files[0]) {
+                      handleUploadUsbVideoForYouTube(e.target.files[0]);
+                    }
+                  }}
+                />
+
+                <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
                   <span className="text-[11px] font-mono font-bold text-slate-400 uppercase tracking-wider">
                     Available Playout Sources &amp; Ingests ({Object.keys(ALL_SOURCES).length})
                   </span>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await purgeInvalidUploadedVideos();
-                    }}
-                    className="text-[10px] text-slate-400 hover:text-amber-300 flex items-center gap-1 font-mono transition-colors"
-                    title="Clean up broken, empty, or dead custom video links"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    <span>Clean Dead Links</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => usbFileInputRef.current?.click()}
+                      disabled={isUploadingUsb}
+                      className="text-[10px] bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-700/60 text-cyan-300 hover:text-white px-2.5 py-1 rounded-lg flex items-center gap-1.5 font-mono transition-all shadow disabled:opacity-50"
+                      title="Upload and stream any video from USB drive, hard disk, or SSD directly to YouTube"
+                    >
+                      <HardDrive className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>{isUploadingUsb ? (usbUploadStatus || 'Uploading USB...') : '+ Stream USB / Local Video'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await purgeInvalidUploadedVideos();
+                      }}
+                      className="text-[10px] text-slate-400 hover:text-amber-300 flex items-center gap-1 font-mono transition-colors"
+                      title="Clean up broken, empty, or dead custom video links"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Clean Dead Links</span>
+                    </button>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
-                  {Object.entries(ALL_SOURCES).map(([key, src]: [string, any]) => {
+                <div className="flex items-center gap-1 overflow-x-auto pb-1">
+                  {(['Network', 'All', ...FREE_CHANNEL_CATEGORIES] as const).map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSourceFilter(cat)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                        sourceFilter === cat
+                          ? 'bg-red-600 text-white'
+                          : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+                      }`}
+                    >
+                      {cat === 'Network' ? 'Studio & VOD' : cat}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 max-h-[340px] overflow-y-auto pr-1">
+                  {filteredSourceEntries.map(([key, src]: [string, any]) => {
                     const isSelected = selectedYouTubeSourceChannel === key;
+                    const freeMeta = FREE_DIGITAL_CHANNELS.find((f) => f.id === key);
                     return (
                       <div
                         key={key}
@@ -1502,23 +2915,27 @@ Common FPS Values: ${obsSettings.commonFps} fps
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2 mb-1">
-                          <span
-                            className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
-                              isSelected
-                                ? 'bg-red-600 text-white'
-                                : 'bg-slate-800 text-slate-400 group-hover:text-slate-200'
-                            }`}
-                          >
-                            CH {src.number}
-                          </span>
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {freeMeta && (
+                              <ChannelBrandIcon
+                                iconKey={freeMeta.iconKey}
+                                shortCode={freeMeta.shortCode}
+                                brandColor={freeMeta.brandColor}
+                                size="sm"
+                              />
+                            )}
                             <span
-                              className={`text-[9px] font-bold px-1.5 py-0.2 rounded font-mono ${
+                              className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded tabular-nums shrink-0 ${
                                 isSelected
-                                  ? 'bg-red-950 text-red-300 border border-red-800'
-                                  : 'bg-slate-950 text-slate-500 border border-slate-800'
+                                  ? 'bg-red-600 text-white'
+                                  : 'bg-slate-800 text-slate-400 group-hover:text-slate-200'
                               }`}
                             >
+                              CH {src.number}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span className="text-[10px] font-mono text-slate-400">
                               {src.badge}
                             </span>
                             {src.isCustomVod && (
@@ -1537,6 +2954,11 @@ Common FPS Values: ${obsSettings.commonFps} fps
                           </div>
                         </div>
                         <div className="text-xs font-bold text-white truncate mt-1">{src.name}</div>
+                        {src.programTitle && src.programTitle !== src.name && (
+                          <div className="text-[10px] text-cyan-300 font-mono truncate mt-0.5">
+                            ▶ {src.programTitle}
+                          </div>
+                        )}
                         <p className="text-[10px] text-slate-400 line-clamp-2 mt-1 leading-snug">{src.desc}</p>
                         {isSelected && (
                           <div className="mt-2 pt-1.5 border-t border-red-800/60 flex items-center gap-1 text-[10px] text-red-300 font-mono font-bold">
@@ -1848,7 +3270,7 @@ Common FPS Values: ${obsSettings.commonFps} fps
                       <input
                         type={showStreamKey ? 'text' : 'password'}
                         value={localStreamKey}
-                        onChange={(e) => setLocalStreamKey(e.target.value)}
+                        onChange={(e) => handleUpdateStreamKey(e.target.value)}
                         placeholder="Paste your YouTube primary stream key here"
                         className="w-full bg-transparent px-3.5 py-2 text-xs text-white placeholder-slate-600 font-mono focus:outline-none"
                       />
@@ -2348,9 +3770,16 @@ Common FPS Values: ${obsSettings.commonFps} fps
 
               {/* Dedicated Stream Output Preview Monitor */}
               <div className="space-y-3">
+                {syncStatus && (
+                  <div className="p-2.5 bg-blue-950/70 border border-blue-700/70 rounded-xl text-blue-200 text-xs font-mono flex items-center gap-2">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-400 shrink-0" />
+                    <span>{syncStatus}</span>
+                  </div>
+                )}
+
                 <StreamPreviewMonitor
                   sourceVideoUrl={currentSource.url}
-                  sourceChannelName={currentSource.name}
+                  sourceChannelName={currentSource.programTitle ? `${currentSource.name} — ${currentSource.programTitle}` : currentSource.name}
                   sourceChannelNumber={currentSource.number}
                   isBroadcasting={isBroadcasting}
                   latencyMode={latencyPreference}
@@ -2358,6 +3787,41 @@ Common FPS Values: ${obsSettings.commonFps} fps
                   fps={obsSettings.commonFps}
                   resolution={obsSettings.outputResolution}
                   encoderName={obsSettings.videoEncoder}
+                  loopbackHlsUrl={backendYtSession?.loopbackHlsUrl}
+                  actualInputSource={backendYtSession?.actualInputSource || sourceCheckStatus?.actualLabel}
+                  fallbackUsed={
+                    isBroadcasting
+                      ? Boolean(backendYtSession?.fallbackUsed)
+                      : Boolean(sourceCheckStatus?.fallbackUsed)
+                  }
+                  fallbackReason={
+                    isBroadcasting
+                      ? backendYtSession?.fallbackReason
+                      : sourceCheckStatus?.fallbackReason || undefined
+                  }
+                  requiresBrowserCapture={
+                    isBroadcasting
+                      ? Boolean(backendYtSession?.requiresBrowserCapture)
+                      : Boolean(sourceCheckStatus?.requiresBrowserCapture)
+                  }
+                  onCaptureTabLive={handleCaptureTabLiveForYouTube}
+                  currentBitrateKbps={backendYtSession?.currentBitrate}
+                  currentFps={backendYtSession?.currentFps}
+                  framesSent={backendYtSession?.framesSent}
+                  droppedFrames={backendYtSession?.droppedFrames}
+                  mediaStream={
+                    selectedYouTubeSourceChannel === 'live-studio-screen'
+                      ? screenShareStream
+                      : selectedYouTubeSourceChannel === 'live-studio-cam'
+                      ? !isScreenSharing && liveStudioSourceType === 'camera'
+                        ? liveStudioStream
+                        : null
+                      : isScreenSharing
+                      ? screenShareStream
+                      : isLiveStudioBroadcasting
+                      ? liveStudioStream
+                      : undefined
+                  }
                   onRefreshFeed={() => {
                     setApiLogs((prev) => [
                       `[${new Date().toLocaleTimeString()}] Resynced Stream Preview video buffer`,
@@ -2506,56 +3970,111 @@ Common FPS Values: ${obsSettings.commonFps} fps
                   </h5>
                 </div>
 
+                {/* Sync status badge */}
+                <div className="flex items-center justify-between p-2.5 bg-blue-950/40 border border-blue-800/60 rounded-xl text-xs">
+                  <div className="flex items-center gap-2 text-blue-200">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>
+                      <strong>Settings Synchronized:</strong> Switcher encoder routes directly to YouTube Live Ingest.
+                    </span>
+                  </div>
+                  <span className="font-mono text-[10px] text-blue-300 bg-blue-900/60 px-2 py-0.5 rounded border border-blue-700/80">
+                    {youtubeServerUrl.includes('b.rtmp') ? 'BACKUP SERVER' : 'PRIMARY SERVER'}
+                  </span>
+                </div>
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                   <div className="space-y-1.5">
                     <label className="text-slate-400 font-semibold">Service</label>
                     <select
                       value={obsSettings.service}
-                      onChange={(e) => setObsSettings((p) => ({ ...p, service: e.target.value }))}
+                      onChange={(e) => {
+                        const s = e.target.value;
+                        setObsSettings((p) => ({ ...p, service: s }));
+                        if (s === 'YouTube - RTMPS') {
+                          handleUpdatePrimaryUrl('rtmps://a.rtmp.youtube.com:443/live2');
+                        } else if (s === 'YouTube - RTMP') {
+                          handleUpdatePrimaryUrl('rtmp://a.rtmp.youtube.com/live2');
+                        }
+                      }}
                       className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white font-medium focus:outline-none"
                     >
                       <option value="YouTube - RTMPS">YouTube - RTMPS (Recommended)</option>
-                      <option value="YouTube - RTMP">YouTube - RTMP</option>
-                      <option value="Custom...">Custom...</option>
+                      <option value="YouTube - RTMP">YouTube - RTMP (Standard)</option>
+                      <option value="Custom...">Custom RTMP Server</option>
                     </select>
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-slate-400 font-semibold">Server</label>
-                    <select
-                      value={obsSettings.server}
-                      onChange={(e) => setObsSettings((p) => ({ ...p, server: e.target.value }))}
-                      className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white font-medium focus:outline-none"
-                    >
-                      <option value="Primary YouTube ingest server (rtmps://a.rtmp.youtube.com/live2:443)">
-                        Primary YouTube ingest server (rtmps://a.rtmp.youtube.com)
-                      </option>
-                      <option value="Backup YouTube ingest server (rtmps://b.rtmp.youtube.com/live2?backup=1)">
-                        Backup YouTube ingest server (rtmps://b.rtmp.youtube.com)
-                      </option>
-                    </select>
+                    <div className="flex items-center justify-between">
+                      <label className="text-slate-400 font-semibold">Server URL (Live Ingest)</label>
+                      <button
+                        type="button"
+                        onClick={() => copyText(youtubeServerUrl, 'obs_server_url')}
+                        className="text-blue-400 hover:text-blue-300 text-[11px] font-semibold flex items-center gap-1"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>{copiedKey === 'obs_server_url' ? 'Copied!' : 'Copy URL'}</span>
+                      </button>
+                    </div>
+                    <div className="flex items-center bg-slate-900 border border-slate-800 rounded-xl px-2 py-1 focus-within:border-blue-500 transition-colors">
+                      <input
+                        type="text"
+                        value={youtubeServerUrl}
+                        onChange={(e) => handleUpdatePrimaryUrl(e.target.value)}
+                        placeholder="rtmps://a.rtmp.youtube.com:443/live2"
+                        className="w-full bg-transparent px-2 py-1 font-mono text-xs text-white placeholder-slate-600 focus:outline-none"
+                      />
+                    </div>
                   </div>
 
                   <div className="md:col-span-2 space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <label className="text-slate-400 font-semibold">Stream Key</label>
-                      <button
-                        type="button"
-                        onClick={() => copyText(localStreamKey, 'obs_key')}
-                        className="text-blue-400 hover:text-blue-300 text-[11px] font-semibold flex items-center gap-1"
-                      >
-                        <Copy className="w-3 h-3" />
-                        <span>{copiedKey === 'obs_key' ? 'Copied Key!' : 'Copy to Switcher'}</span>
-                      </button>
+                      <label className="text-slate-400 font-semibold flex items-center gap-2">
+                        <span>Stream Key</span>
+                        <span className="text-[10px] text-slate-500 font-mono">
+                          (Synchronized with YouTube Stream Settings)
+                        </span>
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleGenerateFreshKey}
+                          className="text-[11px] text-red-400 hover:text-red-300 font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Generate</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handlePasteKey}
+                          className="text-[11px] text-blue-400 hover:text-blue-300 font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>Paste</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyText(localStreamKey, 'obs_key')}
+                          className="text-blue-400 hover:text-blue-300 text-[11px] font-semibold flex items-center gap-1"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>{copiedKey === 'obs_key' ? 'Copied Key!' : 'Copy to Switcher'}</span>
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 font-mono text-xs">
-                      <span className="flex-1 text-slate-300">
-                        {showStreamKey ? localStreamKey : `${localStreamKey.slice(0, 10)}••••••••••••`}
-                      </span>
+                    <div className="flex items-center bg-slate-900 border border-slate-800 rounded-xl overflow-hidden focus-within:border-blue-500 transition-colors">
+                      <input
+                        type={showStreamKey ? 'text' : 'password'}
+                        value={localStreamKey}
+                        onChange={(e) => handleUpdateStreamKey(e.target.value)}
+                        placeholder="Paste or enter stream key here (sv9m-...)"
+                        className="w-full bg-transparent px-3.5 py-2 font-mono text-xs text-white placeholder-slate-600 focus:outline-none"
+                      />
                       <button
                         type="button"
                         onClick={() => setShowStreamKey(!showStreamKey)}
-                        className="text-slate-400 hover:text-white text-xs px-2"
+                        className="text-slate-400 hover:text-white text-xs px-3 py-2 shrink-0 border-l border-slate-800"
                       >
                         {showStreamKey ? 'Hide' : 'Show'}
                       </button>
@@ -2948,6 +4467,16 @@ Common FPS Values: ${obsSettings.commonFps} fps
                   <span>YouTube Broadcast Embed</span>
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={() =>
+                  window.dispatchEvent(new CustomEvent('apex:open-stream-audit', { detail: { tab: 'isolation' } }))
+                }
+                className="px-2.5 py-1.5 rounded-lg bg-cyan-950/70 hover:bg-cyan-900/80 text-cyan-300 border border-cyan-700/70 text-[11px] font-mono font-bold transition-colors"
+                title="Open Stream Audit Debug Console (HLS Manifest, CORS & YouTube IFrame Diagnostics)"
+              >
+                🔍 Audit Console
+              </button>
             </div>
           </div>
 
@@ -2960,7 +4489,7 @@ Common FPS Values: ${obsSettings.commonFps} fps
                   <span>Verified Public Live Streams (Never Private):</span>
                 </span>
                 <span className="text-[10px] text-slate-400 font-mono">
-                  Active ID: <strong className="text-white">{youtube.broadcastId || '21X5lGlDOfg'}</strong>
+                  Active ID: <strong className="text-white">{youtube.broadcastId || '4xDzrJKXOOY'}</strong>
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -2977,25 +4506,25 @@ Common FPS Values: ${obsSettings.commonFps} fps
                 </button>
                 <button
                   type="button"
-                  onClick={() => setYoutube((p) => ({ ...p, broadcastId: '21X5lGlDOfg' }))}
+                  onClick={() => setYoutube((p) => ({ ...p, broadcastId: 'LuKwFajn37U' }))}
                   className={`px-2.5 py-1 rounded text-[11px] font-mono font-bold transition-colors ${
-                    youtube.broadcastId === '21X5lGlDOfg'
+                    youtube.broadcastId === 'LuKwFajn37U'
                       ? 'bg-purple-600 text-white'
                       : 'bg-slate-900 border border-slate-700 text-slate-300 hover:text-white'
                   }`}
                 >
-                  NASA ISS Live (21X5lGlDOfg)
+                  DW News Live (LuKwFajn37U)
                 </button>
                 <button
                   type="button"
-                  onClick={() => setYoutube((p) => ({ ...p, broadcastId: 'dp8PhLsUcFE' }))}
+                  onClick={() => setYoutube((p) => ({ ...p, broadcastId: '4xDzrJKXOOY' }))}
                   className={`px-2.5 py-1 rounded text-[11px] font-mono font-bold transition-colors ${
-                    youtube.broadcastId === 'dp8PhLsUcFE'
+                    youtube.broadcastId === '4xDzrJKXOOY'
                       ? 'bg-purple-600 text-white'
                       : 'bg-slate-900 border border-slate-700 text-slate-300 hover:text-white'
                   }`}
                 >
-                  Bloomberg Live (dp8PhLsUcFE)
+                  24/7 Synthwave Radio (4xDzrJKXOOY)
                 </button>
                 <div className="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded px-2 py-0.5">
                   <span className="text-[10px] text-slate-400 font-mono">Custom ID:</span>
@@ -3024,20 +4553,43 @@ Common FPS Values: ${obsSettings.commonFps} fps
                   {/* Active Video Feed */}
                   {youtubePreviewSource === 'master_line' ? (
                     <MasterLivePreviewMonitor
-                      sourceUrl={currentSource.url}
+                      sourceUrl={
+                        isBroadcasting && backendYtSession?.loopbackHlsUrl && !backendYtSession?.fallbackUsed
+                          ? backendYtSession.loopbackHlsUrl
+                          : currentSource.url
+                      }
                       isMuted={isPlayerMuted}
                       mediaStream={
-                        selectedYouTubeSourceChannel === 'live-studio-screen' || isScreenSharing
+                        selectedYouTubeSourceChannel === 'live-studio-screen'
                           ? screenShareStream
+                          : selectedYouTubeSourceChannel === 'live-studio-cam' &&
+                            !isScreenSharing &&
+                            liveStudioSourceType === 'camera' &&
+                            isLiveStudioBroadcasting &&
+                            liveStudioStream?.active
+                          ? liveStudioStream
                           : undefined
                       }
                     />
                   ) : youtube.broadcastId ? (
                     <iframe
-                      src={`https://www.youtube-nocookie.com/embed/${youtube.broadcastId}?autoplay=1&mute=${
-                        isPlayerMuted ? 1 : 0
-                      }&controls=0`}
-                      className="w-full h-full border-0 pointer-events-none"
+                      key={`yt-watch-${youtube.broadcastId}-${isPlayerMuted}`}
+                      src={buildYouTubeEmbedUrl(youtube.broadcastId, {
+                        autoplay: true,
+                        mute: isPlayerMuted,
+                        controls: false,
+                        playsinline: true,
+                      })}
+                      onLoad={(e) =>
+                        StreamAuditService.sendYouTubeHandshake(
+                          e.currentTarget,
+                          'YouTube Watch Preview Tab',
+                          youtube.broadcastId || ''
+                        )
+                      }
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                      className="w-full h-full border-0"
                       title="YouTube Live Stream Watch View"
                     />
                   ) : (
@@ -3045,7 +4597,7 @@ Common FPS Values: ${obsSettings.commonFps} fps
                       <div className="text-center space-y-3">
                         <Youtube className="w-16 h-16 text-red-600 mx-auto animate-pulse" />
                         <div>
-                          <div className="text-lg font-bold text-white">APEX DIGITAL TV NETWORK</div>
+                          <div className="text-lg font-bold text-white">BOOK KAARO TV NETWORK</div>
                           <div className="text-xs text-slate-400 font-mono mt-1">
                             Simulcast Feed Active · {obsSettings.outputResolution} @ {obsSettings.commonFps}fps
                           </div>
@@ -3150,10 +4702,10 @@ Common FPS Values: ${obsSettings.commonFps} fps
                 {/* Video Title */}
                 <div>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-blue-400 font-medium mb-1">
-                    <span>#ApexNetwork</span>
+                    <span>#BookKaaroTVNetwork</span>
                     <span>#LiveStreaming</span>
-                    <span>#TechBroadcasting</span>
-                    <span>#24x7News</span>
+                    <span>#BizKaaro</span>
+                    <span>#SportsKaaro</span>
                   </div>
                   <h1 className="text-lg sm:text-xl font-bold text-[#f1f1f1] leading-snug">
                     {streamTitle}
@@ -3164,19 +4716,23 @@ Common FPS Values: ${obsSettings.commonFps} fps
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#272727]">
                   {/* Channel Details */}
                   <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-full bg-red-600 p-0.5 shadow">
-                      <div className="w-full h-full rounded-full bg-[#181c27] flex items-center justify-center font-black text-white text-xs border border-white/20">
-                        APEX
-                      </div>
+                    <div className="w-11 h-11 rounded-full bg-emerald-600 p-0.5 shadow overflow-hidden">
+                      <img
+                        src="/assets/branding/bookkaaro-icon.png"
+                        alt="Book Kaaro TV Network"
+                        className="w-full h-full rounded-full object-cover bg-[#181c27]"
+                      />
                     </div>
 
-                    <div>
-                      <div className="flex items-center gap-1.5 font-bold text-sm text-[#f1f1f1]">
-                        <span>Apex Broadcast Network</span>
-                        <CheckCircle2 className="w-3.5 h-3.5 text-slate-400 fill-slate-400 text-black" />
+                      <div>
+                        <div className="flex items-center gap-1.5 font-bold text-sm text-[#f1f1f1]">
+                          <span>Book Kaaro TV Network</span>
+                          <CheckCircle2 className="w-3.5 h-3.5 text-slate-400 fill-slate-400 text-black" />
+                        </div>
+                        <div className="text-xs text-[#aaaaaa]">
+                          CH {currentSource.number} · {isBroadcasting ? 'Live RTMPS Simulcast' : 'Watch Page Preview'}
+                        </div>
                       </div>
-                      <div className="text-xs text-[#aaaaaa]">248K subscribers</div>
-                    </div>
 
                     <button
                       type="button"
@@ -3366,7 +4922,7 @@ Common FPS Values: ${obsSettings.commonFps} fps
                     type="text"
                     value={inputChatMessage}
                     onChange={(e) => setInputChatMessage(e.target.value)}
-                    placeholder="Chat publicly as Apex Operator..."
+                    placeholder="Chat publicly as Book Kaaro Operator..."
                     className="flex-1 bg-[#1e2330] border border-[#272727] rounded-xl px-3 py-2 text-xs text-[#f1f1f1] placeholder-[#717171] focus:outline-none focus:border-red-500"
                   />
                   <button
@@ -3406,18 +4962,20 @@ Common FPS Values: ${obsSettings.commonFps} fps
                     <span>Stream Health Status</span>
                     <span
                       className={`text-[10px] px-2 py-0.5 rounded font-mono font-bold ${
-                        isBroadcasting
+                        backendYtSession?.health === 'ERROR'
+                          ? 'bg-red-950 text-red-400 border border-red-800'
+                          : isBroadcasting
                           ? 'bg-emerald-950 text-emerald-400 border border-emerald-800'
                           : 'bg-slate-900 text-slate-400 border border-slate-800'
                       }`}
                     >
-                      {isBroadcasting ? 'EXCELLENT CONNECTION' : 'READY TO INGEST'}
+                      {isBroadcasting ? (backendYtSession?.health || 'LIVE') : 'STANDBY'}
                     </span>
                   </h4>
                   <p className="text-xs text-slate-400 mt-0.5">
                     {isBroadcasting
-                      ? 'YouTube is receiving your video stream at optimal bitrate and frame stability.'
-                      : 'Encoder ingest endpoint is ready. Click "Start YouTube Live" above or start streaming from OBS.'}
+                      ? `Encoder Input: ${backendYtSession?.actualInputSource || currentSource.name}`
+                      : 'Encoder ingest endpoint is ready. Click "Start YouTube Live" above to begin transmission.'}
                   </p>
                 </div>
               </div>
@@ -3425,11 +4983,15 @@ Common FPS Values: ${obsSettings.commonFps} fps
               <div className="font-mono text-xs text-slate-400 bg-slate-900/80 px-4 py-2 rounded-xl border border-slate-800 flex items-center gap-3">
                 <div>
                   <span className="text-slate-500 block text-[10px]">UPTIME:</span>
-                  <span className="font-bold text-white">{formatUptime(uptimeSeconds)}</span>
+                  <span className="font-bold text-white">
+                    {formatUptime(backendYtSession?.uptimeSeconds ?? uptimeSeconds)}
+                  </span>
                 </div>
                 <div className="border-l border-slate-800 pl-3">
                   <span className="text-slate-500 block text-[10px]">RELAY PID:</span>
-                  <span className="font-bold text-emerald-400">{relayInfo?.pid || '48291'}</span>
+                  <span className="font-bold text-emerald-400">
+                    {backendYtSession?.ffmpegPid ?? relayInfo?.pid ?? 'IDLE'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -3438,22 +5000,32 @@ Common FPS Values: ${obsSettings.commonFps} fps
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-5">
               <div className="bg-slate-900/60 p-4 rounded-xl border border-slate-800/80 space-y-1">
                 <span className="text-[10px] font-mono uppercase text-slate-400 tracking-wider">
-                  Video Bitrate
+                  Actual Bitrate
                 </span>
                 <div className="text-xl font-mono font-bold text-emerald-400">
-                  {isBroadcasting ? `${obsSettings.videoBitrateKbps} Kbps` : '0 Kbps'}
+                  {isBroadcasting && backendYtSession?.currentBitrate > 0
+                    ? `${backendYtSession.currentBitrate} Kbps`
+                    : isBroadcasting
+                    ? 'Connecting...'
+                    : '0 Kbps'}
                 </div>
-                <div className="text-[10px] text-slate-500">Target: {obsSettings.videoBitrateKbps} Kbps (CBR)</div>
+                <div className="text-[10px] text-slate-500">
+                  Target: {obsSettings.videoBitrateKbps} Kbps CBR
+                </div>
               </div>
 
               <div className="bg-slate-900/60 p-4 rounded-xl border border-slate-800/80 space-y-1">
                 <span className="text-[10px] font-mono uppercase text-slate-400 tracking-wider">
-                  Frame Rate
+                  Frame Rate &amp; Drops
                 </span>
                 <div className="text-xl font-mono font-bold text-white">
-                  {isBroadcasting ? `${obsSettings.commonFps}.00 fps` : '0.00 fps'}
+                  {isBroadcasting && backendYtSession?.currentFps > 0
+                    ? `${backendYtSession.currentFps.toFixed(1)} fps`
+                    : '0.0 fps'}
                 </div>
-                <div className="text-[10px] text-slate-500">Zero dropped frames</div>
+                <div className="text-[10px] text-slate-500">
+                  Frames: {backendYtSession?.framesSent ?? 0} · Dropped: {backendYtSession?.droppedFrames ?? 0}
+                </div>
               </div>
 
               <div className="bg-slate-900/60 p-4 rounded-xl border border-slate-800/80 space-y-1">
@@ -3463,17 +5035,23 @@ Common FPS Values: ${obsSettings.commonFps} fps
                 <div className="text-xl font-mono font-bold text-blue-400">
                   {obsSettings.outputResolution}
                 </div>
-                <div className="text-[10px] text-slate-500">16:9 · H.264 High</div>
+                <div className="text-[10px] text-slate-500">
+                  16:9 · H.264 {obsSettings.profile} · AAC {obsSettings.audioBitrateKbps}k
+                </div>
               </div>
 
               <div className="bg-slate-900/60 p-4 rounded-xl border border-slate-800/80 space-y-1">
                 <span className="text-[10px] font-mono uppercase text-slate-400 tracking-wider">
-                  Keyframe Interval
+                  Data Transmitted
                 </span>
                 <div className="text-xl font-mono font-bold text-amber-400">
-                  {obsSettings.keyframeIntervalSec}.00s GOP
+                  {backendYtSession?.bytesSent
+                    ? `${(backendYtSession.bytesSent / (1024 * 1024)).toFixed(2)} MB`
+                    : '0.00 MB'}
                 </div>
-                <div className="text-[10px] text-slate-500">Optimal for YouTube Live</div>
+                <div className="text-[10px] text-slate-500">
+                  {obsSettings.keyframeIntervalSec}.00s GOP · {obsSettings.sampleRateKhz} kHz
+                </div>
               </div>
             </div>
           </div>

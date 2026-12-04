@@ -4,6 +4,8 @@ import React, { useState, useMemo } from 'react';
 import { useBroadcastOptional } from '../context/BroadcastContext';
 import { BroadcastProgram } from '../types/broadcast';
 import { EPGScheduleEditorModal } from './EPGScheduleEditorModal';
+import { ChannelStatusBadge } from './ChannelStatusBadge';
+import { ResilientChannelLogo } from './ChannelBrandIcon';
 import {
   Tv,
   Film,
@@ -23,6 +25,10 @@ import {
   LayoutGrid,
   List,
   Heart,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  ArrowUpDown,
 } from 'lucide-react';
 
 export interface Program {
@@ -38,12 +44,14 @@ export interface EPGGuideProps {
   schedule?: Program[];
   activeProgramId?: string;
   onSelectProgram?: (program: Program) => void;
+  isPublicTvMode?: boolean;
 }
 
 export const EPGGuide: React.FC<EPGGuideProps> = ({
   schedule: propSchedule,
   activeProgramId: propActiveProgramId,
   onSelectProgram,
+  isPublicTvMode = false,
 }) => {
   const context = useBroadcastOptional();
   const channels = context?.channels ?? [];
@@ -78,6 +86,62 @@ export const EPGGuide: React.FC<EPGGuideProps> = ({
   const [editorTargetChannelId, setEditorTargetChannelId] = useState<string>('apex-101');
   const [epgLayoutMode, setEpgLayoutMode] = useState<'multi_grid' | 'timeline'>('multi_grid');
   const [showFavoritesOnly, setShowFavoritesOnly] = useState<boolean>(false);
+  const [epgSearch, setEpgSearch] = useState<string>('');
+  const [epgCategory, setEpgCategory] = useState<string>('All');
+  const [epgSort, setEpgSort] = useState<'default' | 'ch_asc' | 'ch_desc' | 'az' | 'za' | 'category'>('default');
+  const [epgPage, setEpgPage] = useState<number>(0);
+  const EPG_PAGE_SIZE = 10;
+
+  const epgCategories = useMemo(() => {
+    const cats = new Set<string>(['All', 'Flagship']);
+    channels.forEach((ch) => {
+      if (ch.category) cats.add(ch.category);
+    });
+    return Array.from(cats);
+  }, [channels]);
+
+  const filteredEpgChannels = useMemo(() => {
+    const q = epgSearch.trim().toLowerCase();
+    const list = channels.filter((ch) => {
+      if (showFavoritesOnly && !ch.isFavorite) return false;
+      const catMatch =
+        epgCategory === 'All'
+          ? true
+          : epgCategory === 'Flagship'
+          ? Number(ch.channelNumber) < 200
+          : (ch.category || '').toLowerCase() === epgCategory.toLowerCase();
+      if (!catMatch) return false;
+      if (!q) return true;
+      return (
+        ch.channelName.toLowerCase().includes(q) ||
+        String(ch.channelNumber).includes(q) ||
+        (ch.category || '').toLowerCase().includes(q) ||
+        (ch.callSign || '').toLowerCase().includes(q)
+      );
+    });
+
+    if (epgSort === 'default') return list;
+    const sorted = [...list];
+    sorted.sort((a, b) => {
+      if (epgSort === 'ch_asc') return Number(a.channelNumber) - Number(b.channelNumber);
+      if (epgSort === 'ch_desc') return Number(b.channelNumber) - Number(a.channelNumber);
+      if (epgSort === 'az') return a.channelName.localeCompare(b.channelName);
+      if (epgSort === 'za') return b.channelName.localeCompare(a.channelName);
+      return (a.category || '').localeCompare(b.category || '') || a.channelName.localeCompare(b.channelName);
+    });
+    return sorted;
+  }, [channels, showFavoritesOnly, epgCategory, epgSearch, epgSort]);
+
+  const epgTotalPages = Math.max(1, Math.ceil(filteredEpgChannels.length / EPG_PAGE_SIZE));
+  const safeEpgPage = Math.min(epgPage, epgTotalPages - 1);
+  const pagedEpgChannels = useMemo(
+    () =>
+      filteredEpgChannels.slice(
+        safeEpgPage * EPG_PAGE_SIZE,
+        (safeEpgPage + 1) * EPG_PAGE_SIZE
+      ),
+    [filteredEpgChannels, safeEpgPage]
+  );
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -247,7 +311,7 @@ export const EPGGuide: React.FC<EPGGuideProps> = ({
               title="Display all channels side-by-side to compare schedules simultaneously"
             >
               <LayoutGrid className="w-3.5 h-3.5 text-cyan-300" />
-              <span>Multi-Channel Grid (Apex 101-104)</span>
+              <span>Multi-Channel Grid (CH 101-104)</span>
             </button>
 
             <button
@@ -320,17 +384,19 @@ export const EPGGuide: React.FC<EPGGuideProps> = ({
             <span>{formatSlotTime(playout.systemTime)} UTC</span>
           </div>
 
-          <button
-            onClick={() => {
-              setEditorTargetChannelId(activeChannelId || channels[0]?.channelId || 'apex-101');
-              setIsScheduleEditorOpen(true);
-            }}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition-all shadow-md whitespace-nowrap"
-            title="Open EPG Schedule Settings & Playout Manager"
-          >
-            <Sliders className="w-3.5 h-3.5" />
-            <span>Settings & Editor</span>
-          </button>
+          {!isPublicTvMode && (
+            <button
+              onClick={() => {
+                setEditorTargetChannelId(activeChannelId || channels[0]?.channelId || 'apex-101');
+                setIsScheduleEditorOpen(true);
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition-all shadow-md whitespace-nowrap"
+              title="Open EPG Schedule Settings & Playout Manager"
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>Settings & Editor</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -342,11 +408,121 @@ export const EPGGuide: React.FC<EPGGuideProps> = ({
         </div>
       )}
 
+      {/* Search, Mobile Sort, Category Filter & Pagination Bar */}
+      <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2.5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {epgCategories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  setEpgCategory(cat);
+                  setEpgPage(0);
+                }}
+                className={`min-h-[36px] sm:min-h-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  epgCategory === cat
+                    ? 'bg-red-600 text-white'
+                    : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="relative flex-1 sm:flex-none sm:w-52">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={epgSearch}
+                onChange={(e) => {
+                  setEpgSearch(e.target.value);
+                  setEpgPage(0);
+                }}
+                placeholder="Search CH #, channel..."
+                className="w-full min-h-[38px] pl-8 pr-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+              />
+            </div>
+
+            <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-[11px] font-mono text-slate-300 min-h-[38px]">
+              <button
+                type="button"
+                disabled={safeEpgPage === 0}
+                onClick={() => setEpgPage(Math.max(0, safeEpgPage - 1))}
+                className="p-1 rounded hover:bg-slate-800 disabled:opacity-40"
+                title="Previous page"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <span className="px-1.5">
+                {safeEpgPage + 1}/{epgTotalPages} ({filteredEpgChannels.length})
+              </span>
+              <button
+                type="button"
+                disabled={safeEpgPage >= epgTotalPages - 1}
+                onClick={() => setEpgPage(Math.min(epgTotalPages - 1, safeEpgPage + 1))}
+                className="p-1 rounded hover:bg-slate-800 disabled:opacity-40"
+                title="Next page"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* One-tap Mobile EPG Channel Sort Bar */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-2 border-t border-slate-800/80">
+          <span className="text-[11px] font-mono text-cyan-300 flex items-center gap-1 whitespace-nowrap shrink-0 pr-1">
+            <ArrowUpDown className="w-3.5 h-3.5" />
+            <span>Sort Channels:</span>
+          </span>
+          {(
+            [
+              { id: 'default', label: 'Default' },
+              { id: 'ch_asc', label: 'CH ↑' },
+              { id: 'ch_desc', label: 'CH ↓' },
+              { id: 'az', label: 'Name A–Z' },
+              { id: 'za', label: 'Name Z–A' },
+              { id: 'category', label: 'Category' },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => {
+                setEpgSort(opt.id);
+                setEpgPage(0);
+              }}
+              className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors ${
+                epgSort === opt.id
+                  ? 'bg-cyan-500 text-slate-950'
+                  : 'bg-slate-900 text-slate-300 border border-slate-800 hover:text-white'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Horizontal Multi-Channel Timeline Grid */}
       <div className="bg-slate-950/90 border border-slate-800 rounded-xl overflow-hidden shadow-2xl">
         <div className="divide-y divide-slate-800/80">
-          {channels.map((channel) => {
+          {pagedEpgChannels.length === 0 && (
+            <div className="p-8 text-center text-xs text-slate-400">
+              No channels match the current EPG filter.
+            </div>
+          )}
+          {pagedEpgChannels.map((channel) => {
             const isChannelActive = channel.channelId === activeChannelId;
+            const health = context?.getChannelPlayoutHealth?.(channel.channelId) || {
+              channelId: channel.channelId,
+              status: isChannelActive ? ('ON AIR' as const) : ('IDLE' as const),
+              rawHealth: isChannelActive ? ('optimal' as const) : ('idle' as const),
+              lastUpdated: Date.now(),
+            };
 
             return (
               <div
@@ -356,47 +532,61 @@ export const EPGGuide: React.FC<EPGGuideProps> = ({
                 }`}
               >
                 {/* Channel Identity Column */}
-                <div className="w-full lg:w-64 p-4 border-b lg:border-b-0 lg:border-r border-slate-800 shrink-0 flex items-center justify-between">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-red-500">
-                        CH {channel.channelNumber}
-                      </span>
-                      {isChannelActive && (
-                        <span className="text-[10px] bg-red-950/90 text-red-400 border border-red-800/80 px-1.5 py-0.2 rounded font-bold">
-                          ON AIR
+                <div className="w-full lg:w-72 p-4 border-b lg:border-b-0 lg:border-r border-slate-800 shrink-0 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <ResilientChannelLogo
+                      logoUrl={channel.logoUrl}
+                      alt={channel.channelName}
+                      shortCode={channel.callSign}
+                      className="w-14 h-11 rounded-md object-contain border border-slate-700 shrink-0 bg-black/80"
+                      fallbackSize="md"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-red-500">
+                          CH {channel.channelNumber}
                         </span>
-                      )}
-                    </div>
-                    <div className="text-sm font-bold text-white mt-0.5">{channel.channelName}</div>
-                    <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                      {channel.callSign} · {channel.resolution}
+                        <ChannelStatusBadge
+                          status={health.status}
+                          rawHealth={health.rawHealth}
+                          reason={health.reason}
+                          compact
+                        />
+                      </div>
+                      <div className="text-sm font-bold text-white mt-0.5 truncate">{channel.channelName}</div>
+                      <div className="text-[11px] text-slate-400 font-mono mt-0.5 truncate">
+                        {channel.category || channel.callSign} · {channel.resolution}
+                      </div>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditorTargetChannelId(channel.channelId);
-                        setIsScheduleEditorOpen(true);
-                      }}
-                      className="text-[11px] text-blue-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-blue-500/30 px-2 py-1 rounded transition-colors font-medium flex items-center gap-1 shadow-sm"
-                      title="Add or edit program schedule slots on this channel"
-                    >
-                      <Plus className="w-3 h-3 text-blue-400" />
-                      <span>Add Show</span>
-                    </button>
+                    {!isPublicTvMode && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditorTargetChannelId(channel.channelId);
+                            setIsScheduleEditorOpen(true);
+                          }}
+                          className="text-[11px] text-blue-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-blue-500/30 px-2 py-1 rounded transition-colors font-medium flex items-center gap-1 shadow-sm"
+                          title="Add or edit program schedule slots on this channel"
+                        >
+                          <Plus className="w-3 h-3 text-blue-400" />
+                          <span>Add Show</span>
+                        </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setIsUploadModalOpen(true)}
-                      className="text-[11px] text-amber-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-amber-500/30 px-2 py-1 rounded transition-colors font-medium flex items-center gap-1 shadow-sm"
-                      title="Assign a video or stream to broadcast on this channel"
-                    >
-                      <Radio className="w-3 h-3 text-red-400" />
-                      <span>Assign</span>
-                    </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsUploadModalOpen(true)}
+                          className="text-[11px] text-amber-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-amber-500/30 px-2 py-1 rounded transition-colors font-medium flex items-center gap-1 shadow-sm"
+                          title="Assign a video or stream to broadcast on this channel"
+                        >
+                          <Radio className="w-3 h-3 text-red-400" />
+                          <span>Assign</span>
+                        </button>
+                      </>
+                    )}
                     {!isChannelActive && (
                       <button
                         onClick={() => {
@@ -423,7 +613,9 @@ export const EPGGuide: React.FC<EPGGuideProps> = ({
                         key={program.id}
                         onClick={() => {
                           setSelectedProgramDetail(program);
-                          assignVideoToChannel(channel.channelId, program, true);
+                          if (!isPublicTvMode) {
+                            assignVideoToChannel(channel.channelId, program, true);
+                          }
                           setActiveChannelId(channel.channelId);
                           setViewingMode('linear');
                           showToast(`▶ Tuning to "${program.title}" on CH ${channel.channelNumber}`);
@@ -489,18 +681,20 @@ export const EPGGuide: React.FC<EPGGuideProps> = ({
                         </div>
 
                         <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-1.5 mt-2">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setEditorTargetChannelId(channel.channelId);
-                              setIsScheduleEditorOpen(true);
-                            }}
-                            className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors shrink-0"
-                            title="Edit this schedule slot"
-                          >
-                            <Edit2 className="w-3 h-3" />
-                          </button>
+                          {!isPublicTvMode && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditorTargetChannelId(channel.channelId);
+                                setIsScheduleEditorOpen(true);
+                              }}
+                              className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors shrink-0"
+                              title="Edit this schedule slot"
+                            >
+                              <Edit2 className="w-3 h-3" />
+                            </button>
+                          )}
 
                           {status === 'past' && (
                             <button
@@ -545,10 +739,12 @@ export const EPGGuide: React.FC<EPGGuideProps> = ({
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                assignVideoToChannel(channel.channelId, program, true);
+                                if (!isPublicTvMode) {
+                                  assignVideoToChannel(channel.channelId, program, true);
+                                }
                                 setActiveChannelId(channel.channelId);
                                 setViewingMode('linear');
-                                showToast(`🔴 Broadcasting "${program.title}" Live on CH ${channel.channelNumber}`);
+                                showToast(`🔴 Tuning to "${program.title}" Live on CH ${channel.channelNumber}`);
                                 const playerEl = document.getElementById('player');
                                 if (playerEl) playerEl.scrollIntoView({ behavior: 'smooth' });
                               }}
@@ -627,10 +823,12 @@ export const EPGGuide: React.FC<EPGGuideProps> = ({
             {getProgramStatus(selectedProgramDetail) === 'current' && (
               <button
                 onClick={() => {
-                  assignVideoToChannel(activeChannelId, selectedProgramDetail, true);
+                  if (!isPublicTvMode) {
+                    assignVideoToChannel(activeChannelId, selectedProgramDetail, true);
+                  }
                   setActiveChannelId(activeChannelId);
                   setViewingMode('linear');
-                  showToast(`🔴 Broadcasting "${selectedProgramDetail.title}" Live!`);
+                  showToast(`🔴 Tuning to "${selectedProgramDetail.title}" Live!`);
                   const playerEl = document.getElementById('player');
                   if (playerEl) playerEl.scrollIntoView({ behavior: 'smooth' });
                 }}
@@ -645,11 +843,13 @@ export const EPGGuide: React.FC<EPGGuideProps> = ({
       )}
 
       {/* EPG Schedule Settings & Playout Editor Modal */}
-      <EPGScheduleEditorModal
-        isOpen={isScheduleEditorOpen}
-        onClose={() => setIsScheduleEditorOpen(false)}
-        initialChannelId={editorTargetChannelId}
-      />
+      {!isPublicTvMode && (
+        <EPGScheduleEditorModal
+          isOpen={isScheduleEditorOpen}
+          onClose={() => setIsScheduleEditorOpen(false)}
+          initialChannelId={editorTargetChannelId}
+        />
+      )}
     </section>
   );
 };

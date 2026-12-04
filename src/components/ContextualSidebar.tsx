@@ -6,7 +6,7 @@
  * - 'business': Market efficiency indices, executive boardroom deck, live analysis.
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useBroadcast } from '../context/BroadcastContext';
 import {
   Trophy,
@@ -20,7 +20,18 @@ import {
   TrendingUp,
   Radio,
   CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
+
+interface RealSportsMatch {
+  id: string;
+  league: string;
+  sport: string;
+  statusState: 'in' | 'pre' | 'post';
+  statusText: string;
+  homeTeam: { name: string; shortName: string; abbr: string; logo?: string; score: string };
+  awayTeam: { name: string; shortName: string; abbr: string; logo?: string; score: string };
+}
 
 export const ContextualSidebar: React.FC = () => {
   const {
@@ -29,8 +40,6 @@ export const ContextualSidebar: React.FC = () => {
     sendChatMessage,
     pollData,
     voteInPoll,
-    simulatedSportsScore,
-    triggerSportsGoal,
   } = useBroadcast();
 
   const currentProgram = playout.currentProgram;
@@ -41,8 +50,30 @@ export const ContextualSidebar: React.FC = () => {
   const [chatInput, setChatInput] = useState<string>('');
   const [downloadSuccess, setDownloadSuccess] = useState<boolean>(false);
 
-  // Sports data
-  const sportsData = currentProgram?.sportsData;
+  const [liveMatches, setLiveMatches] = useState<RealSportsMatch[]>([]);
+  const [loadingScores, setLoadingScores] = useState<boolean>(false);
+
+  const fetchRealScores = useCallback(async (force = false) => {
+    setLoadingScores(true);
+    try {
+      const r = await fetch(`/api/sports/scoreboard${force ? '?refresh=1' : ''}`);
+      if (r.ok) {
+        const data = await r.json();
+        if (Array.isArray(data?.matches)) setLiveMatches(data.matches);
+      }
+    } catch {
+    } finally {
+      setLoadingScores(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (contentType !== 'sports') return;
+    fetchRealScores(false);
+    const id = setInterval(() => fetchRealScores(false), 60_000);
+    return () => clearInterval(id);
+  }, [contentType, fetchRealScores]);
+
   const podcastNotes = currentProgram?.podcastNotes;
   const businessData = currentProgram?.businessData;
 
@@ -55,13 +86,13 @@ export const ContextualSidebar: React.FC = () => {
 
   const handleDownloadNotes = (filename: string) => {
     // Generate text content and trigger browser download
-    const content = `APEX BROADCAST NETWORK - EXECUTIVE BRIEF\n==========================================\nProgram: ${currentProgram?.title}\nTimestamp: ${new Date().toISOString()}\n\nEXECUTIVE SUMMARY:\n${podcastNotes?.executiveSummary || 'Real-time production brief.'}\n\nKEY TAKEAWAYS:\n${podcastNotes?.keyTakeaways.map((t, i) => `${i + 1}. ${t}`).join('\n') || ''}\n\nTIMESTAMPS:\n${podcastNotes?.timestamps.map((ts) => `[${ts.timestamp}] ${ts.topic} - ${ts.summary}`).join('\n') || ''}`;
+    const content = `BOOK KAARO TV NETWORK - EXECUTIVE BRIEF\n==========================================\nProgram: ${currentProgram?.title}\nTimestamp: ${new Date().toISOString()}\n\nEXECUTIVE SUMMARY:\n${podcastNotes?.executiveSummary || 'Real-time production brief.'}\n\nKEY TAKEAWAYS:\n${podcastNotes?.keyTakeaways.map((t, i) => `${i + 1}. ${t}`).join('\n') || ''}\n\nTIMESTAMPS:\n${podcastNotes?.timestamps.map((ts) => `[${ts.timestamp}] ${ts.topic} - ${ts.summary}`).join('\n') || ''}`;
 
     const blob = new Blob([content], { type: 'text/markdown' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = filename || 'Apex_Show_Notes.md';
+    a.download = filename || 'BookKaaro_Show_Notes.md';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -123,144 +154,60 @@ export const ContextualSidebar: React.FC = () => {
         {/* ========================================================= */}
         {contentType === 'sports' && (
           <>
-            {/* Live Scoreboard Card */}
-            <div className="bg-slate-950/80 rounded-lg p-3.5 border border-slate-800">
-              <div className="flex items-center justify-between text-xs text-slate-400 mb-3 pb-2 border-b border-slate-800">
-                <span className="font-semibold text-slate-300">
-                  {sportsData?.league || 'International Cup'}
-                </span>
-                <span className="font-mono text-red-400 font-bold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-                  {simulatedSportsScore.minute}
-                </span>
-              </div>
-
-              {/* Team vs Team Score Grid */}
-              <div className="grid grid-cols-3 items-center text-center py-2">
-                <div>
-                  <div className="text-2xl mb-1">{sportsData?.teams.home.logo || '⚽'}</div>
-                  <div className="text-sm font-bold text-white">{sportsData?.teams.home.name}</div>
-                  <div className="text-[11px] text-slate-400">{sportsData?.teams.home.code}</div>
-                </div>
-
-                <div>
-                  <div className="text-3xl font-extrabold text-white font-mono tracking-wider">
-                    {simulatedSportsScore.home} - {simulatedSportsScore.away}
-                  </div>
-                  <div className="text-[11px] text-amber-400 mt-1 uppercase font-semibold">2nd Half</div>
-                </div>
-
-                <div>
-                  <div className="text-2xl mb-1">{sportsData?.teams.away.logo || '👑'}</div>
-                  <div className="text-sm font-bold text-white">{sportsData?.teams.away.name}</div>
-                  <div className="text-[11px] text-slate-400">{sportsData?.teams.away.code}</div>
-                </div>
-              </div>
-
-              {/* Goal Simulation Buttons (Interactive) */}
-              <div className="mt-3 pt-2.5 border-t border-slate-800/80 flex items-center justify-between gap-2">
-                <button
-                  onClick={() => triggerSportsGoal('home')}
-                  className="flex-1 py-1 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-slate-200 rounded transition-colors"
-                >
-                  + {sportsData?.teams.home.code} Goal
-                </button>
-                <button
-                  onClick={() => triggerSportsGoal('away')}
-                  className="flex-1 py-1 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-slate-200 rounded transition-colors"
-                >
-                  + {sportsData?.teams.away.code} Goal
-                </button>
-              </div>
+            <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-800">
+              <span className="font-semibold text-slate-300">Real-Time Global Scoreboard</span>
+              <button
+                type="button"
+                onClick={() => fetchRealScores(true)}
+                disabled={loadingScores}
+                className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3 h-3 ${loadingScores ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
             </div>
 
-            {/* Match Statistics & Possession Bars */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Telemetry & Performance
-              </h4>
-
-              {/* Possession */}
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs font-mono">
-                  <span>{sportsData?.stats?.possession?.[0] || 48}%</span>
-                  <span className="text-slate-400 font-sans">Ball Possession</span>
-                  <span>{sportsData?.stats?.possession?.[1] || 52}%</span>
+            {liveMatches.length === 0 ? (
+              <div className="bg-slate-950/80 rounded-lg p-4 border border-slate-800 text-center space-y-1.5">
+                <Trophy className="w-5 h-5 text-slate-500 mx-auto" />
+                <div className="text-xs font-semibold text-white">
+                  {loadingScores ? 'Loading official fixtures...' : 'No live matches reported right now'}
                 </div>
-                <div className="w-full h-1.5 bg-slate-800 rounded-full flex overflow-hidden">
-                  <div
-                    className="bg-blue-500 h-full"
-                    style={{ width: `${sportsData?.stats?.possession?.[0] || 48}%` }}
-                  />
-                  <div
-                    className="bg-amber-500 h-full"
-                    style={{ width: `${sportsData?.stats?.possession?.[1] || 52}%` }}
-                  />
-                </div>
+                <p className="text-[11px] text-slate-400">
+                  Real match scores appear here automatically from ESPN when fixtures are live.
+                </p>
               </div>
-
-              {/* Shots on Target */}
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs font-mono">
-                  <span>{sportsData?.stats?.shotsOnTarget?.[0] || 6}</span>
-                  <span className="text-slate-400 font-sans">Shots on Target</span>
-                  <span>{sportsData?.stats?.shotsOnTarget?.[1] || 5}</span>
-                </div>
-                <div className="w-full h-1.5 bg-slate-800 rounded-full flex overflow-hidden">
-                  <div className="bg-blue-500 h-full w-[55%]" />
-                  <div className="bg-amber-500 h-full w-[45%]" />
-                </div>
-              </div>
-
-              {/* Pass Accuracy */}
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs font-mono">
-                  <span>{sportsData?.stats?.passAccuracy?.[0] || 88}%</span>
-                  <span className="text-slate-400 font-sans">Pass Completion</span>
-                  <span>{sportsData?.stats?.passAccuracy?.[1] || 92}%</span>
-                </div>
-                <div className="w-full h-1.5 bg-slate-800 rounded-full flex overflow-hidden">
-                  <div className="bg-blue-500 h-full w-[49%]" />
-                  <div className="bg-amber-500 h-full w-[51%]" />
-                </div>
-              </div>
-            </div>
-
-            {/* Match Chronology Events */}
-            <div className="space-y-2">
-              <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Match Timeline Events
-              </h4>
-              <div className="space-y-2">
-                {sportsData?.events?.map((ev) => (
-                  <div
-                    key={ev.id}
-                    className="flex items-start gap-2.5 text-xs p-2 rounded bg-slate-950/60 border border-slate-800/80"
-                  >
-                    <span className="font-mono text-amber-400 font-bold shrink-0">{ev.minute}</span>
-                    <div className="flex-1">
-                      <span className="text-slate-200 font-medium">{ev.description}</span>
+            ) : (
+              <div className="space-y-2.5">
+                {liveMatches.slice(0, 8).map((m) => (
+                  <div key={m.id} className="bg-slate-950/80 rounded-lg p-3 border border-slate-800 space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] font-mono">
+                      <span className="text-slate-400 uppercase">{m.league}</span>
+                      <span className={m.statusState === 'in' ? 'text-red-400 font-bold' : 'text-slate-400'}>
+                        {m.statusText}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 items-center text-center gap-2">
+                      <span className="text-xs font-bold text-white truncate">{m.homeTeam.shortName}</span>
+                      <span className="text-base font-extrabold text-white font-mono tabular-nums">
+                        {m.statusState === 'pre' ? 'vs' : `${m.homeTeam.score} - ${m.awayTeam.score}`}
+                      </span>
+                      <span className="text-xs font-bold text-white truncate">{m.awayTeam.shortName}</span>
                     </div>
                   </div>
                 ))}
               </div>
-            </div>
+            )}
 
             {/* Ingest Protocol Info */}
             <div className="bg-slate-950/90 rounded p-3 border border-slate-800 text-[11px] font-mono text-slate-400 space-y-1">
               <div className="flex justify-between">
                 <span>Ingest Protocol:</span>
-                <span className="text-emerald-400 font-bold">
-                  {playout.hotSwitch.isActive ? 'SRT Caller (H.265 / 60fps)' : 'HLS Multi-Bitrate'}
-                </span>
+                <span className="text-emerald-400 font-bold">HLS Adaptive Bitrate</span>
               </div>
               <div className="flex justify-between">
-                <span>Latency to Wire:</span>
-                <span className="text-white">0.82 seconds</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Dropped Frame Rate:</span>
-                <span className="text-emerald-400">0.00%</span>
+                <span>Scoreboard Source:</span>
+                <span className="text-white">ESPN Public Feed</span>
               </div>
             </div>
           </>
@@ -279,7 +226,7 @@ export const ContextualSidebar: React.FC = () => {
                   Live Show Notes & Synthesis
                 </span>
                 <button
-                  onClick={() => handleDownloadNotes(podcastNotes?.downloadFileName || 'Apex_Notes.md')}
+                  onClick={() => handleDownloadNotes(podcastNotes?.downloadFileName || 'BookKaaro_Notes.md')}
                   className="flex items-center gap-1 text-[11px] bg-blue-600 hover:bg-blue-500 text-white font-medium px-2 py-1 rounded transition-colors"
                 >
                   <Download className="w-3 h-3" />
@@ -434,7 +381,7 @@ export const ContextualSidebar: React.FC = () => {
                   Capital Efficiency Dashboard
                 </span>
                 <button
-                  onClick={() => handleDownloadNotes('Apex_Business_Deck.md')}
+                  onClick={() => handleDownloadNotes('BookKaaro_Business_Deck.md')}
                   className="flex items-center gap-1 text-[11px] bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-2 py-1 rounded transition-colors"
                 >
                   <Download className="w-3 h-3" />

@@ -20,14 +20,21 @@ export const VODLibrary: React.FC = () => {
   } = useBroadcast();
 
   const [notification, setNotification] = useState<string | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
   const handleDeleteProgram = async (programId: string, title: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (window.confirm(`Are you sure you want to remove "${title}"?`)) {
-      await removeVodProgram(programId);
-      setNotification(`Removed "${title}" from video library.`);
-      setTimeout(() => setNotification(null), 3000);
+    if (pendingDeleteId !== programId) {
+      setPendingDeleteId(programId);
+      setTimeout(() => {
+        setPendingDeleteId((cur) => (cur === programId ? null : cur));
+      }, 4000);
+      return;
     }
+    setPendingDeleteId(null);
+    await removeVodProgram(programId);
+    setNotification(`Removed "${title}" from video library.`);
+    setTimeout(() => setNotification(null), 3000);
   };
 
   const categories = ['all', 'AI', 'Sports', 'Business', 'Tech', 'podcast'] as const;
@@ -57,7 +64,7 @@ export const VODLibrary: React.FC = () => {
           <div className="flex items-center gap-2">
             <Film className="w-5 h-5 text-amber-400" />
             <h2 className="text-lg font-bold text-white tracking-tight">
-              Apex On-Demand Vault (VOD)
+              Book Kaaro On-Demand Vault (VOD)
             </h2>
           </div>
           <p className="text-xs text-slate-400 mt-0.5">
@@ -180,10 +187,14 @@ export const VODLibrary: React.FC = () => {
                     <button
                       type="button"
                       onClick={(e) => handleDeleteProgram(program.id, program.title, e)}
-                      className="p-1 rounded hover:bg-red-600/20 text-slate-500 hover:text-red-400 transition-colors"
-                      title="Delete video"
+                      className={`px-1.5 py-1 rounded text-[11px] font-semibold transition-colors ${
+                        pendingDeleteId === program.id
+                          ? 'bg-red-600 text-white'
+                          : 'hover:bg-red-600/20 text-slate-500 hover:text-red-400'
+                      }`}
+                      title={pendingDeleteId === program.id ? 'Click again to confirm delete' : 'Delete video'}
                     >
-                      <Trash2 className="w-3 h-3" />
+                      {pendingDeleteId === program.id ? 'Confirm?' : <Trash2 className="w-3 h-3" />}
                     </button>
                     <span className="text-blue-400 font-medium whitespace-nowrap ml-1">
                       Stream Now →

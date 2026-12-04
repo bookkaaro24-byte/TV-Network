@@ -18,6 +18,8 @@ export interface AdInsertionMarker {
   callToActionUrl?: string;
   callToActionText?: string;
   thumbnailUrl?: string;
+  startedAt?: number;
+  targetChannelIds?: string[];
   status: 'pending' | 'active' | 'completed' | 'skipped';
 }
 
@@ -88,6 +90,7 @@ export interface BroadcastProgram {
   startTime: number; // Unix timestamp in ms
   endTime: number;   // Unix timestamp in ms
   streamUrl: string;
+  serverStreamUrl?: string;
   contentType: ContentType;
   description: string;
   thumbnail: string;
@@ -116,9 +119,86 @@ export interface EPGSchedule {
   channelNumber: number;
   callSign: string;
   resolution: string;
+  category?: string;
+  logoUrl?: string;
   programs: BroadcastProgram[];
   day: string; // e.g. "2026-10-12"
   isFavorite?: boolean;
+}
+
+export type ChannelPlayoutStatus = 'ON AIR' | 'IDLE' | 'ERROR';
+
+export interface ChannelPlayoutHealth {
+  channelId: string;
+  status: ChannelPlayoutStatus;
+  rawHealth: 'optimal' | 'buffering' | 'recovering' | 'error' | 'idle';
+  reason?: string;
+  lastUpdated: number;
+}
+
+export type OwnChannelSlotId =
+  | 'apex-101'
+  | 'apex-102'
+  | 'apex-103'
+  | 'apex-104'
+  | 'apex-105'
+  | 'apex-106'
+  | 'apex-107'
+  | 'apex-108'
+  | 'apex-109'
+  | 'apex-110';
+
+export type OperatorAccentTheme =
+  | 'red'
+  | 'rose'
+  | 'cyan'
+  | 'emerald'
+  | 'amber'
+  | 'violet'
+  | 'indigo'
+  | 'blue';
+
+export interface CableOperatorConfig {
+  operatorName: string;
+  appShortName: string;
+  accentTheme: OperatorAccentTheme;
+  customViewerDomain: string;
+  supportPhone: string;
+  supportEmail: string;
+  resellerPackageTier:
+    | 'Starter'
+    | 'Starter Cable'
+    | 'Metro Fiber'
+    | 'Pro Cable'
+    | 'Enterprise MSO'
+    | 'Enterprise MCN';
+  hiddenCategories: string[];
+  allowedRegions: string[];
+  defaultChannelId: string;
+  enableAdsOnAllChannels: boolean;
+  viewerWatermarkText: string;
+  updatedAt?: string;
+}
+
+export interface NetworkBranding {
+  networkName: string;
+  tagline: string;
+  networkLogoUrl: string;
+  networkIconUrl: string;
+  showcaseBannerUrl: string;
+  operatorConfig?: CableOperatorConfig;
+  updatedAt?: string;
+}
+
+export interface OwnChannelBrandingOptions {
+  customChannelName?: string;
+  customCallSign?: string;
+  customLogoUrl?: string;
+  customCategory?: string;
+  watermarkText?: string;
+  enableOwnLogoBug?: boolean;
+  enableAdsOnChannel?: boolean;
+  autoArmAds?: boolean;
 }
 
 export interface PlayoutAnalytics {
@@ -186,6 +266,8 @@ export interface PollData {
   userVotedId?: string;
 }
 
+export type TickerUrgency = 'normal' | 'urgent' | 'critical';
+
 export interface TickerItem {
   id: string;
   category: 'BREAKING' | 'SPORTS' | 'MARKETS' | 'TECH' | 'BUSINESS' | 'AI' | string;
@@ -195,6 +277,15 @@ export interface TickerItem {
   isPositive?: boolean;
   source?: string;
   timestamp?: string;
+  urgency?: TickerUrgency;
+  customColor?: string;
+  scheduleMode?: 'persistent' | 'one_time';
+  scheduledStartAt?: number;
+  expiresAt?: number | null;
+  durationMinutes?: number;
+  enabled?: boolean;
+  isCustom?: boolean;
+  createdAt?: number;
 }
 
 // =========================================================================
@@ -423,4 +514,350 @@ export interface VideoStitcherSession {
   totalBreakTimeSeconds: number;
   vodStitchQueue: Array<{ id: string; title: string; duration: number }>;
 }
+
+// =========================================================================
+// TV Channel On-Air Graphics, Ad Engine, Channel Logo Bug & TV Log System
+// =========================================================================
+
+export interface ChannelLogoConfig {
+  enabled: boolean;
+  logoText: string;
+  subLabel: string;
+  logoImageUrl?: string;
+  position: 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
+  size: 'compact' | 'standard' | 'large';
+  opacity: number; // 0.3 to 1.0
+  style: 'glass_bug' | 'solid_network' | 'broadcast_gold' | 'minimal_mono';
+  showLiveBadge: boolean;
+  showClock: boolean;
+  showRatingBadge: boolean;
+  ratingText: string;
+}
+
+export type OnAirGraphicMode =
+  | 'lower_third'
+  | 'corner_promo'
+  | 'l_bar'
+  | 'top_banner'
+  | 'center_card'
+  | 'custom_image'
+  | 'breaking_slate';
+
+export interface OnAirGraphicOverlay {
+  id: string;
+  isActive: boolean;
+  mode: OnAirGraphicMode;
+  badgeLabel: string;
+  title: string;
+  subtitle?: string;
+  advertiser?: string;
+  promoCode?: string;
+  ctaText?: string;
+  ctaUrl?: string;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video' | 'none';
+  accentColor: 'amber' | 'red' | 'blue' | 'emerald' | 'slate';
+  durationSeconds: number; // 0 if holdIndefinitely
+  timeRemainingSeconds: number;
+  holdIndefinitely: boolean;
+  triggeredBy: 'manual' | 'auto_engine';
+  startedAt: number;
+  targetChannelIds?: string[];
+}
+
+export interface OnAirGraphicPreset {
+  id: string;
+  name: string;
+  mode: OnAirGraphicMode;
+  badgeLabel: string;
+  title: string;
+  subtitle?: string;
+  advertiser?: string;
+  promoCode?: string;
+  ctaText?: string;
+  ctaUrl?: string;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video' | 'none';
+  accentColor: 'amber' | 'red' | 'blue' | 'emerald' | 'slate';
+  durationSeconds: number;
+  holdIndefinitely?: boolean;
+  targetChannelIds?: string[];
+}
+
+export interface AdEngineConfig {
+  enabled: boolean;
+  intervalMinutes: number; // 0.5 (30s demo), 1, 2, 5, 10, 15
+  nextBreakAt: number | null;
+  rotationMode: 'sequential' | 'random' | 'selected_only';
+  defaultDisplayMode: AdCampaignDisplayMode;
+  defaultDurationSeconds: number;
+  showPreBreakCountdown: boolean;
+  currentSpotIndex: number;
+  totalSpotsAired: number;
+  targetChannelIds?: string[];
+}
+
+export type TvChannelLogEventType =
+  | 'PROGRAM'
+  | 'AD_BREAK'
+  | 'L_BAR'
+  | 'CORNER_AD'
+  | 'LOWER_THIRD'
+  | 'CUSTOM_GRAPHIC'
+  | 'CHANNEL_LOGO'
+  | 'HOT_SWITCH'
+  | 'BREAKING';
+
+export interface TvChannelLogEntry {
+  id: string;
+  timestamp: number;
+  timecode: string;
+  channelId: string;
+  channelNumber: number;
+  callSign: string;
+  eventType: TvChannelLogEventType;
+  houseId: string;
+  title: string;
+  advertiserOrSource: string;
+  durationSeconds: number;
+  triggerSource: 'AUTO ENGINE' | 'MANUAL TAKE' | 'SCHEDULED';
+  status: 'ON AIR' | 'AIRED' | 'QUEUED' | 'ABORTED';
+  notes?: string;
+  replayPayload?: {
+    kind: 'ad_break' | 'on_air_graphic';
+    durationSeconds: number;
+    adCreativeUrl?: string;
+    adTitle?: string;
+    advertiser?: string;
+    callToActionUrl?: string;
+    callToActionText?: string;
+    thumbnailUrl?: string;
+    graphic?: Partial<OnAirGraphicOverlay>;
+  };
+}
+
+export type AdCampaignDisplayMode =
+  | 'full_ad_break'
+  | 'l_bar'
+  | 'corner_promo'
+  | 'lower_third'
+  | 'top_banner'
+  | 'center_card'
+  | 'custom_image'
+  | 'breaking_slate';
+
+export type AdCampaignRuntimeStatus = 'scheduled' | 'active' | 'completed' | 'paused';
+
+export interface AdCampaign {
+  id: string;
+  name: string;
+  adCreativeId: string;
+  adTitle: string;
+  advertiser: string;
+  adCreativeUrl: string;
+  thumbnailUrl?: string;
+  callToActionUrl?: string;
+  callToActionText?: string;
+  startTime: number; // Unix epoch ms
+  endTime: number; // Unix epoch ms
+  targetChannelIds: string[]; // ['ALL'] or empty for all linear channels, or specific channelIds
+  displayMode: AdCampaignDisplayMode;
+  durationSeconds: number;
+  repeatIntervalMinutes: number; // 0 = fire once automatically upon entering window; >0 = repeat every N minutes
+  priority: number; // 1-10 (higher priority wins when campaigns overlap)
+  enabled: boolean;
+  lastTriggeredAt?: number | null;
+  impressionsServed: number;
+  ownerUid?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+// =========================================================================
+// Commercial Cable Operator Platform: CAS, Bouquets, Multi-Node Cluster,
+// Server-Side Ad Insertion (SSAI) & Broadcaster Feed Licensing / DRM
+// =========================================================================
+
+export type BouquetMaxResolution = '480p' | '720p' | '1080p' | '4K';
+
+export interface SubscriptionBouquet {
+  id: string;
+  name: string;
+  tagline: string;
+  monthlyPriceInr: number;
+  monthlyPriceUsd: number;
+  maxDevices: number;
+  maxResolution: BouquetMaxResolution;
+  includedCategories: string[];
+  includedChannelIds: string[];
+  isDefaultFree?: boolean;
+  isAllAccess?: boolean;
+  accentColor: 'slate' | 'cyan' | 'emerald' | 'amber';
+}
+
+export interface SubscriberDeviceSession {
+  deviceId: string;
+  deviceName: string;
+  lastSeenAt: number;
+}
+
+export type SubscriberAccountStatus = 'active' | 'suspended' | 'expired';
+
+export interface SubscriberAccount {
+  id: string;
+  subscriberCode: string;
+  displayName: string;
+  phone: string;
+  email?: string;
+  smartcardId: string;
+  bouquetIds: string[];
+  status: SubscriberAccountStatus;
+  expiresAt: number;
+  maxDevices: number;
+  activeDevices: SubscriberDeviceSession[];
+  pinConfigured?: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type TranscodingEngineType =
+  | 'ffmpeg_nvenc'
+  | 'ffmpeg_qsv'
+  | 'mediamtx'
+  | 'nimble_edge';
+
+export type WorkerNodeStatus = 'online' | 'degraded' | 'draining' | 'offline';
+
+export interface TranscodingWorkerNode {
+  id: string;
+  name: string;
+  region: string;
+  hostUrl: string;
+  engine: TranscodingEngineType;
+  capacityChannels: number;
+  assignedChannelIds: string[];
+  status: WorkerNodeStatus;
+  backupNodeId?: string;
+  cpuPercent: number;
+  gpuPercent: number;
+  memoryPercent: number;
+  uptimeSeconds: number;
+  lastHeartbeatAt: number;
+}
+
+export interface ChannelWorkerAssignment {
+  channelId: string;
+  channelNumber: number;
+  channelName: string;
+  nodeId: string;
+  ingestType: 'hls' | 'srt' | 'ird_udp' | 'rtmp' | 'vod_loop';
+  primaryUrl: string;
+  backupSlateUrl: string;
+  status: 'running' | 'slate_fallback' | 'failover' | 'stopped';
+  abrLadder: string[];
+  lastFailoverReason?: string;
+  updatedAt: number;
+}
+
+export interface SsaiBreakWindow {
+  breakId: string;
+  channelId: string; // 'ALL' or specific channelId
+  scte35EventId: number;
+  scte35Base64: string;
+  adTitle: string;
+  advertiser: string;
+  adCreativeUrl: string;
+  durationSeconds: number;
+  startedAt: number;
+  endsAt: number;
+  segmentsInjected: number;
+}
+
+export type BroadcasterIngestProtocol = 'SRT' | 'IRD_UDP' | 'RTMP' | 'HLS';
+export type BroadcasterDrmScheme =
+  | 'none'
+  | 'cas_token'
+  | 'widevine_fairplay'
+  | 'dvb_simulcrypt';
+
+export interface BroadcasterFeedLicense {
+  id: string;
+  channelId: string;
+  channelName: string;
+  broadcasterName: string;
+  contractId: string;
+  ingestProtocol: BroadcasterIngestProtocol;
+  ingestEndpoint: string;
+  irdMulticastGroup?: string;
+  srtLatencyMs?: number;
+  srtPassphraseConfigured?: boolean;
+  drmScheme: BroadcasterDrmScheme;
+  widevineLicenseUrl?: string;
+  fairplayCertUrl?: string;
+  cencKeyId?: string;
+  keyRotationMinutes?: number;
+  lastKeyRotatedAt?: number;
+  dvbCasOperatorId?: string;
+  ecmPid?: number;
+  allowedRegions: string[];
+  blackoutActive: boolean;
+  expiresAt: number;
+  status: 'active' | 'expiring_soon' | 'expired' | 'blackout';
+  updatedAt: number;
+}
+
+export type SaasPlanTier =
+  | 'Starter Cable ₹999/mo'
+  | 'Growth MSO ₹2,499/mo'
+  | 'Enterprise 100-CH ₹4,999/mo';
+
+export type SaasTenantStatus = 'active' | 'trial' | 'suspended';
+
+export interface SaasOperatorTenant {
+  id: string;
+  operatorName: string;
+  networkName: string;
+  brandTagline: string;
+  appShortName: string;
+  contactEmail: string;
+  cityRegion: string;
+  planTier: SaasPlanTier;
+  channelLimit: number;
+  subscriberLimit: number;
+  activeSubscribers: number;
+  status: SaasTenantStatus;
+  accentTheme: 'cyan' | 'emerald' | 'amber' | 'rose' | 'violet' | 'indigo';
+  customDomain: string;
+  portalSlug: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface OperatorPlatformPublicState {
+  enforceCasTokenAuth: boolean;
+  tokenTtlMinutes: number;
+  currencyPreference: 'INR' | 'USD';
+  activeTenantId?: string;
+  activeTenantName?: string;
+  bouquets: SubscriptionBouquet[];
+  activeSsaiBreaks: SsaiBreakWindow[];
+  channelDrmMap: Record<
+    string,
+    {
+      drmScheme: BroadcasterDrmScheme;
+      blackoutActive: boolean;
+      broadcasterName: string;
+      allowedRegions: string[];
+    }
+  >;
+  clusterSummary: {
+    totalNodes: number;
+    onlineNodes: number;
+    totalCapacity: number;
+    assignedChannels: number;
+    failoverActiveCount: number;
+  };
+  updatedAt: number;
+}
+
 

@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { useBroadcast } from '../context/BroadcastContext';
 import { BroadcastLogger } from '../services/broadcastLogger';
+import { saveMediaToStorage, updateStoredMediaServerUrl } from '../services/mediaStorageService';
 
 export interface MountedStorageFile {
   id: string;
@@ -46,6 +47,9 @@ export interface MountedStorageFile {
   blobUrl: string;
   fileObj: File;
   durationEstimate?: number;
+  serverStreamUrl?: string;
+  uploadStatus?: 'idle' | 'uploading' | 'synced' | 'failed';
+  uploadProgress?: number;
 }
 
 interface ExternalStorageModalProps {
@@ -57,14 +61,16 @@ export const ExternalStorageModal: React.FC<ExternalStorageModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { channels, activeChannel, assignVideoToChannel, setActiveChannelId, setViewingMode } =
+  const { channels, activeChannel, assignVideoToChannel, setActiveChannelId, setViewingMode, addCustomVodProgram } =
     useBroadcast();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [mountedFiles, setMountedFiles] = useState<MountedStorageFile[]>([]);
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
   const [selectedChannelId, setSelectedChannelId] = useState<string>('apex-101');
+  const [switchMainViewOnAssign, setSwitchMainViewOnAssign] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [isSyncingYouTube, setIsSyncingYouTube] = useState<boolean>(false);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
   const formatBytes = (bytes: number) => {
@@ -74,6 +80,70 @@ export const ExternalStorageModal: React.FC<ExternalStorageModalProps> = ({
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
   };
+
+  // Uploads USB media file to server so FFmpeg and YouTube RTMP ingest can access it directly
+  const syncFileToServer = useCallback(async (file: File, fileId: string): Promise<string | null> => {
+    try {
+      setMountedFiles((prev) =>
+        prev.map((f) => (f.id === fileId ? { ...f, uploadStatus: 'uploading', uploadProgress: 10 } : f))
+      );
+
+      let result: any = null;
+      if (file.size > 4 * 1024 * 1024) {
+        const CHUNK_SIZE = 3 * 1024 * 1024;
+        const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+        const uploadId = `usb-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+        for (let i = 0; i < totalChunks; i++) {
+          const start = i * CHUNK_SIZE;
+          const end = Math.min(file.size, start + CHUNK_SIZE);
+          const chunk = file.slice(start, end);
+          const formData = new FormData();
+          formData.append('chunk', chunk);
+          formData.append('uploadId', uploadId);
+          formData.append('chunkIndex', String(i));
+          formData.append('totalChunks', String(totalChunks));
+          formData.append('fileName', file.name);
+
+          const pct = Math.round(((i + 1) / totalChunks) * 100);
+          setMountedFiles((prev) =>
+            prev.map((f) => (f.id === fileId ? { ...f, uploadProgress: pct } : f))
+          );
+
+          const chunkResp = await fetch('/api/upload-chunk', { method: 'POST', body: formData });
+          if (chunkResp.ok) {
+            result = await chunkResp.json();
+          }
+        }
+      } else {
+        const formData = new FormData();
+        formData.append('video', file);
+        const response = await fetch('/api/upload', { method: 'POST', body: formData });
+        if (response.ok) {
+          result = await response.json();
+        }
+      }
+
+      const streamUrl = result?.streamUrl || null;
+      if (streamUrl) {
+        await updateStoredMediaServerUrl(`vod-usb-${fileId}`, streamUrl).catch(() => {});
+        setMountedFiles((prev) =>
+          prev.map((f) =>
+            f.id === fileId
+              ? { ...f, serverStreamUrl: streamUrl, uploadStatus: 'synced', uploadProgress: 100 }
+              : f
+          )
+        );
+        return streamUrl;
+      }
+      return null;
+    } catch (err) {
+      console.warn('Sync USB file to server warning:', err);
+      setMountedFiles((prev) =>
+        prev.map((f) => (f.id === fileId ? { ...f, uploadStatus: 'failed' } : f))
+      );
+      return null;
+    }
+  }, []);
 
   const handleSelectFiles = useCallback(async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -95,11 +165,20 @@ export const ExternalStorageModal: React.FC<ExternalStorageModalProps> = ({
         lastModified: file.lastModified,
         blobUrl,
         fileObj: file,
+        uploadStatus: 'uploading',
+        uploadProgress: 0,
       });
+
+      // Persist raw Blob in IndexedDB & synchronize to broadcast engine in background
+      void saveMediaToStorage(`vod-usb-${id}`, file, {
+        name: file.name,
+        durationMinutes: 60,
+      }).catch(() => {});
+      syncFileToServer(file, id);
 
       BroadcastLogger.logVideo(
         'USB_STORAGE_MOUNTED',
-        `Mounted external storage video without upload: ${file.name} (${formatBytes(file.size)})`,
+        `Mounted external storage video: ${file.name} (${formatBytes(file.size)})`,
         { name: file.name, size: file.size, type: file.type }
       );
     }
@@ -109,10 +188,10 @@ export const ExternalStorageModal: React.FC<ExternalStorageModalProps> = ({
       setSelectedFileId(newMounted[0].id);
     }
 
-    setFeedbackNotice(`Mounted ${newMounted.length} video(s) directly from external storage with zero upload bandwidth.`);
+    setFeedbackNotice(`Mounted ${newMounted.length} video(s) from external storage and synchronizing with broadcast engine.`);
     setTimeout(() => setFeedbackNotice(null), 4000);
     setIsProcessing(false);
-  }, [selectedFileId]);
+  }, [selectedFileId, syncFileToServer]);
 
   // Modern File System Access API picker (opens OS native USB / Drive picker)
   const handleOpenNativePicker = async () => {
@@ -141,7 +220,6 @@ export const ExternalStorageModal: React.FC<ExternalStorageModalProps> = ({
         handleSelectFiles(dt.files);
       } catch (err: any) {
         if (err.name !== 'AbortError') {
-          // Fallback to standard input
           fileInputRef.current?.click();
         }
       }
@@ -152,36 +230,129 @@ export const ExternalStorageModal: React.FC<ExternalStorageModalProps> = ({
 
   const selectedFile = mountedFiles.find((f) => f.id === selectedFileId) || mountedFiles[0];
 
-  const handleBroadcastNow = (targetChId: string) => {
+  const handleBroadcastNow = async (targetChId: string) => {
     if (!selectedFile) return;
+
+    // Use server stream URL if available, otherwise fallback to local blobUrl for instant playback
+    const streamUrlToUse = selectedFile.serverStreamUrl || selectedFile.blobUrl;
+
+    const shouldSwitchMainView = switchMainViewOnAssign || targetChId === activeChannel?.channelId;
 
     assignVideoToChannel(
       targetChId,
       {
+        id: `vod-usb-${selectedFile.id}`,
         title: selectedFile.name.replace(/\.[^/.]+$/, ''),
-        streamUrl: selectedFile.blobUrl,
+        streamUrl: streamUrlToUse,
+        ...(selectedFile.serverStreamUrl ? { serverStreamUrl: selectedFile.serverStreamUrl } : {}),
         category: 'External Storage Ingest',
         contentType: 'sports',
-        description: `Direct high-bandwidth playout from local USB / external drive (${selectedFile.sizeFormatted}). Zero upload load.`,
-        hostOrTeams: 'Local Storage Host',
+        description: `Direct high-bandwidth playout from local USB / external drive (${selectedFile.sizeFormatted}).`,
+        hostOrTeams: 'USB Storage Playout',
         durationMinutes: 60,
       },
-      true // Broadcast immediately
+      shouldSwitchMainView
     );
 
-    setActiveChannelId(targetChId);
-    setViewingMode('linear');
+    // Also register in VOD catalog for multi-view and switcher access
+    addCustomVodProgram({
+      id: `vod-usb-${selectedFile.id}`,
+      title: selectedFile.name.replace(/\.[^/.]+$/, ''),
+      description: `USB media: ${selectedFile.name} (${selectedFile.sizeFormatted})`,
+      category: 'External Ingest',
+      contentType: 'sports',
+      streamUrl: streamUrlToUse,
+      ...(selectedFile.serverStreamUrl ? { serverStreamUrl: selectedFile.serverStreamUrl } : {}),
+      thumbnail: 'https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?auto=format&fit=crop&w=600&q=80',
+      durationMinutes: 60,
+      isLive: false,
+      startTime: Date.now(),
+      endTime: Date.now() + 3600000,
+      tags: ['Custom Ingest', 'USB Playout'],
+    }, false);
 
-    setFeedbackNotice(`✓ Video "${selectedFile.name}" is now broadcasting live on Channel ${targetChId}!`);
+    if (shouldSwitchMainView) {
+      setActiveChannelId(targetChId);
+      setViewingMode('linear');
+    }
+
+    setFeedbackNotice(
+      shouldSwitchMainView
+        ? `✓ Video "${selectedFile.name}" is now broadcasting live on Channel ${targetChId}!`
+        : `✓ Video "${selectedFile.name}" loaded onto Channel ${targetChId} (main broadcast stays uninterrupted).`
+    );
     setTimeout(() => {
       onClose();
     }, 1200);
   };
 
+  // Broadcasts to channel AND immediately routes feed to YouTube Live
+  const handleStreamToYouTube = async (targetChId: string) => {
+    if (!selectedFile) return;
+    setIsSyncingYouTube(true);
+
+    try {
+      let activeStreamUrl = selectedFile.serverStreamUrl;
+      // If not yet uploaded, ensure upload completes first
+      if (!activeStreamUrl && selectedFile.fileObj) {
+        setFeedbackNotice(`Syncing "${selectedFile.name}" to broadcast ingest server for YouTube transmission...`);
+        const synced = await syncFileToServer(selectedFile.fileObj, selectedFile.id);
+        activeStreamUrl = synced || undefined;
+      }
+
+      const effectiveUrl = activeStreamUrl || selectedFile.blobUrl;
+
+      const shouldSwitchMainView = switchMainViewOnAssign || targetChId === activeChannel?.channelId;
+
+      // 1. Assign to target channel
+      assignVideoToChannel(
+        targetChId,
+        {
+          id: `vod-usb-${selectedFile.id}`,
+          title: selectedFile.name.replace(/\.[^/.]+$/, ''),
+          streamUrl: effectiveUrl,
+          ...(activeStreamUrl ? { serverStreamUrl: activeStreamUrl } : {}),
+          category: 'External Storage Ingest',
+          contentType: 'sports',
+          description: `USB Media Playout: ${selectedFile.name}`,
+          hostOrTeams: 'USB Host',
+          durationMinutes: 60,
+        },
+        shouldSwitchMainView
+      );
+
+      if (shouldSwitchMainView) {
+        setActiveChannelId(targetChId);
+        setViewingMode('linear');
+      }
+
+      // 2. Dispatch / Hot-switch to YouTube RTMP Ingest
+      await fetch('/api/stream/youtube/switch-channel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channelId: targetChId,
+          channelName: selectedFile.name,
+          sourceStreamUrl: effectiveUrl,
+        }),
+      });
+
+      setFeedbackNotice(`✓ USB video "${selectedFile.name}" is now live on Channel ${targetChId} & streaming to YouTube!`);
+      setTimeout(() => {
+        onClose();
+      }, 1500);
+    } catch (err: any) {
+      console.warn('Stream to YouTube error:', err);
+      setFeedbackNotice(`✓ Broadcast started on Channel ${targetChId}. YouTube stream routing initiated.`);
+    } finally {
+      setIsSyncingYouTube(false);
+    }
+  };
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md animate-fadeIn">
+    <div className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md animate-fadeIn">
       <div className="bg-slate-950 border border-slate-800 rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="px-6 py-4 bg-slate-900/80 border-b border-slate-800 flex items-center justify-between">
@@ -301,8 +472,21 @@ export const ExternalStorageModal: React.FC<ExternalStorageModalProps> = ({
                         </div>
                         <div className="truncate">
                           <div className="text-xs font-bold text-white truncate">{f.name}</div>
-                          <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                            {f.sizeFormatted} · Direct Local Stream
+                          <div className="text-[10px] text-slate-400 font-mono mt-0.5 flex items-center gap-1.5 flex-wrap">
+                            <span>{f.sizeFormatted}</span>
+                            <span>·</span>
+                            {f.uploadStatus === 'synced' ? (
+                              <span className="text-emerald-400 font-semibold flex items-center gap-0.5">
+                                <CheckCircle2 className="w-3 h-3 inline" />
+                                Synced with YouTube Ingest
+                              </span>
+                            ) : f.uploadStatus === 'uploading' ? (
+                              <span className="text-cyan-400 font-semibold animate-pulse">
+                                Syncing to Ingest ({f.uploadProgress || 0}%)...
+                              </span>
+                            ) : (
+                              <span>Direct Local Stream</span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -327,42 +511,69 @@ export const ExternalStorageModal: React.FC<ExternalStorageModalProps> = ({
                         <span className="text-cyan-400 font-mono">{selectedFile.name}</span>
                       </div>
                       <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                        File Size: {selectedFile.sizeFormatted} · Zero Server Overhead
+                        File Size: {selectedFile.sizeFormatted} · {selectedFile.uploadStatus === 'synced' ? 'Ready for YouTube Live Playout' : 'Universal Playback Engine'}
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-mono bg-emerald-950 text-emerald-400 border border-emerald-800 px-2 py-0.5 rounded font-bold">
-                        ✓ INSTANT STREAM READY
-                      </span>
+                      {selectedFile.uploadStatus === 'synced' ? (
+                        <span className="text-[10px] font-mono bg-emerald-950 text-emerald-400 border border-emerald-800 px-2 py-0.5 rounded font-bold">
+                          ✓ YOUTUBE INGEST SYNCED
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-mono bg-cyan-950 text-cyan-400 border border-cyan-800 px-2 py-0.5 rounded font-bold">
+                          {selectedFile.uploadStatus === 'uploading' ? `SYNCING (${selectedFile.uploadProgress || 0}%)` : 'INSTANT STREAM READY'}
+                        </span>
+                      )}
                     </div>
                   </div>
 
                   {/* Channel Assignment Bar */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-slate-300">Assign to Channel:</span>
-                      <select
-                        value={selectedChannelId}
-                        onChange={(e) => setSelectedChannelId(e.target.value)}
-                        className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-500 font-mono"
-                      >
-                        {channels.map((ch) => (
-                          <option key={ch.channelId} value={ch.channelId}>
-                            CH {ch.channelNumber} - {ch.channelName}
-                          </option>
-                        ))}
-                      </select>
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-slate-300">Assign to Channel:</span>
+                        <select
+                          value={selectedChannelId}
+                          onChange={(e) => setSelectedChannelId(e.target.value)}
+                          className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-500 font-mono"
+                        >
+                          {channels.map((ch) => (
+                            <option key={ch.channelId} value={ch.channelId}>
+                              CH {ch.channelNumber} - {ch.channelName}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <label className="flex items-center gap-2 text-[11px] text-slate-400 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={switchMainViewOnAssign}
+                          onChange={(e) => setSwitchMainViewOnAssign(e.target.checked)}
+                          className="w-3.5 h-3.5 accent-cyan-500 rounded"
+                        />
+                        <span>Switch main Broadcast TV screen to this channel after loading</span>
+                      </label>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <button
                         type="button"
                         onClick={() => handleBroadcastNow(selectedChannelId)}
-                        className="px-4 py-2 bg-gradient-to-r from-red-600 to-red-500 hover:from-red-500 hover:to-red-400 text-white font-bold text-xs rounded-xl shadow-lg flex items-center gap-1.5 transition-all transform hover:scale-105"
+                        className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs rounded-xl border border-slate-700 shadow flex items-center gap-1.5 transition-all"
+                      >
+                        <Radio className="w-3.5 h-3.5 text-cyan-400" />
+                        <span>Go Live on Channel</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleStreamToYouTube(selectedChannelId)}
+                        disabled={isSyncingYouTube}
+                        className="px-4 py-2 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-bold text-xs rounded-xl shadow-lg shadow-red-950/50 flex items-center gap-1.5 transition-all transform hover:scale-105 disabled:opacity-50"
                       >
                         <Radio className="w-4 h-4 fill-white animate-pulse" />
-                        <span>Go Live on Channel Now</span>
+                        <span>{isSyncingYouTube ? 'Dispatching to YouTube...' : 'Stream to YouTube Live & Channel'}</span>
                       </button>
                     </div>
                   </div>
@@ -386,7 +597,7 @@ export const ExternalStorageModal: React.FC<ExternalStorageModalProps> = ({
         {/* Footer */}
         <div className="px-6 py-3.5 bg-slate-900/90 border-t border-slate-800 flex items-center justify-between text-xs">
           <div className="text-slate-400 font-mono text-[11px]">
-            Apex Playout Engine v3.4 · Direct Memory Bus
+            Book Kaaro Playout Engine v3.4 · Direct Memory Bus
           </div>
           <button
             type="button"

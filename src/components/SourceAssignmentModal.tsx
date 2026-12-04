@@ -16,12 +16,27 @@ import {
 } from 'lucide-react';
 import { useBroadcast } from '../context/BroadcastContext';
 import { extractYouTubeVideoId, getYouTubeThumbnailUrl, VERIFIED_YOUTUBE_FEEDS } from '../utils/youtube';
+import {
+  FREE_DIGITAL_CHANNELS,
+  FREE_CHANNEL_CATEGORIES,
+  SPORTS_SUBCATEGORIES,
+  FreeChannelCategory,
+  SportSubCategory,
+  getPlayableFreeChannelUrl,
+} from '../data/freeChannelsCatalog';
+import { ChannelBrandIcon, ResilientChannelLogo } from './ChannelBrandIcon';
 
 export interface SourceAssignmentModalProps {
   isOpen: boolean;
   onClose: () => void;
   targetSourceName: string;
-  onSelectSource: (streamUrl: string, title: string, thumbnail?: string) => void;
+  onSelectSource: (
+    streamUrl: string,
+    title: string,
+    thumbnail?: string,
+    serverStreamUrl?: string,
+    programId?: string
+  ) => void;
 }
 
 export const SourceAssignmentModal: React.FC<SourceAssignmentModalProps> = ({
@@ -32,7 +47,11 @@ export const SourceAssignmentModal: React.FC<SourceAssignmentModalProps> = ({
 }) => {
   const { vodCatalog, channels, googleAccessToken, signIn, setIsUploadModalOpen } = useBroadcast();
 
-  const [activeTab, setActiveTab] = useState<'vod' | 'youtube' | 'channels' | 'drive' | 'custom'>('vod');
+  const [activeTab, setActiveTab] = useState<'vod' | 'free_tv' | 'youtube' | 'channels' | 'drive' | 'custom'>('vod');
+  const [freeCategory, setFreeCategory] = useState<'All' | FreeChannelCategory>('All');
+  const [freeSportSub, setFreeSportSub] = useState<SportSubCategory>('All Sports');
+  const [freeSearch, setFreeSearch] = useState('');
+  const [freeVisibleLimit, setFreeVisibleLimit] = useState<number>(60);
   const [customUrl, setCustomUrl] = useState('');
   const [customTitle, setCustomTitle] = useState('');
   const [youtubeInput, setYoutubeInput] = useState('');
@@ -40,8 +59,14 @@ export const SourceAssignmentModal: React.FC<SourceAssignmentModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSelect = (url: string, title: string, thumb?: string) => {
-    onSelectSource(url, title, thumb);
+  const handleSelect = (
+    url: string,
+    title: string,
+    thumb?: string,
+    serverStreamUrl?: string,
+    programId?: string
+  ) => {
+    onSelectSource(url, title, thumb, serverStreamUrl, programId);
     onClose();
   };
 
@@ -69,8 +94,37 @@ export const SourceAssignmentModal: React.FC<SourceAssignmentModalProps> = ({
     searchQuery ? item.title.toLowerCase().includes(searchQuery.toLowerCase()) || item.category.toLowerCase().includes(searchQuery.toLowerCase()) : true
   );
 
+  const filteredFreeChannels = FREE_DIGITAL_CHANNELS.filter((ch) => {
+    if (freeCategory !== 'All') {
+      if (freeCategory === 'Pakistan' && ch.category !== 'Pakistan' && ch.country !== 'PK') return false;
+      else if (freeCategory === 'India' && ch.category !== 'India' && ch.country !== 'IN') return false;
+      else if (freeCategory === 'Indonesia' && ch.category !== 'Indonesia' && ch.country !== 'ID') return false;
+      else if (
+        freeCategory !== 'Pakistan' &&
+        freeCategory !== 'India' &&
+        freeCategory !== 'Indonesia' &&
+        ch.category !== freeCategory
+      ) {
+        return false;
+      }
+    }
+    if ((freeCategory === 'All' || freeCategory === 'Sports') && freeSportSub !== 'All Sports' && ch.sportType !== freeSportSub) {
+      return false;
+    }
+    if (freeSearch.trim()) {
+      const q = freeSearch.toLowerCase();
+      return (
+        ch.name.toLowerCase().includes(q) ||
+        ch.category.toLowerCase().includes(q) ||
+        (ch.sportType || '').toLowerCase().includes(q) ||
+        String(ch.channelNumber).includes(q)
+      );
+    }
+    return true;
+  });
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-fadeIn">
+    <div className="fixed inset-0 z-[110] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-fadeIn">
       <div className="bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden">
         {/* Top Header */}
         <div className="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
@@ -101,8 +155,9 @@ export const SourceAssignmentModal: React.FC<SourceAssignmentModalProps> = ({
         {/* Tab Navigation */}
         <div className="flex items-center border-b border-slate-800 bg-slate-950/40 px-4 pt-2 gap-1 overflow-x-auto">
           <button
+            type="button"
             onClick={() => setActiveTab('vod')}
-            className={`flex items-center gap-2 px-3 py-2 text-xs font-semibold border-b-2 transition-all whitespace-nowrap ${
+            className={`flex items-center gap-2 px-3 py-2 text-xs font-semibold border-b-2 transition-all whitespace-nowrap shrink-0 ${
               activeTab === 'vod'
                 ? 'border-blue-500 text-blue-400 bg-blue-500/10 rounded-t-lg'
                 : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -110,6 +165,19 @@ export const SourceAssignmentModal: React.FC<SourceAssignmentModalProps> = ({
           >
             <Film className="w-4 h-4" />
             <span>VOD Vault ({vodCatalog.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('free_tv')}
+            className={`flex items-center gap-2 px-3 py-2 text-xs font-semibold border-b-2 transition-all whitespace-nowrap shrink-0 ${
+              activeTab === 'free_tv'
+                ? 'border-cyan-500 text-cyan-300 bg-cyan-500/10 rounded-t-lg'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Radio className="w-4 h-4 text-cyan-400" />
+            <span>Free TV &amp; Sports ({FREE_DIGITAL_CHANNELS.length})</span>
           </button>
 
           <button
@@ -133,7 +201,7 @@ export const SourceAssignmentModal: React.FC<SourceAssignmentModalProps> = ({
             }`}
           >
             <Radio className="w-4 h-4 text-emerald-400" />
-            <span>Linear Channels (CH 101–104)</span>
+            <span>Own &amp; Linear Channels ({channels.length})</span>
           </button>
 
           <button
@@ -200,12 +268,29 @@ export const SourceAssignmentModal: React.FC<SourceAssignmentModalProps> = ({
                   {filteredVod.map((item) => (
                     <div
                       key={item.id}
-                      onClick={() => handleSelect(item.streamUrl, item.title, item.thumbnail)}
+                      onClick={() =>
+                        handleSelect(
+                          item.streamUrl,
+                          item.title,
+                          item.thumbnail,
+                          item.serverStreamUrl || (item.streamUrl.startsWith('/api/') ? item.streamUrl : undefined),
+                          item.id
+                        )
+                      }
                       className="flex items-center gap-3 p-2.5 rounded-xl border border-slate-800 bg-slate-950/60 hover:bg-slate-800/80 hover:border-blue-500/80 cursor-pointer transition-all group"
                     >
                       <div className="w-20 h-12 bg-slate-900 rounded-lg overflow-hidden shrink-0 relative border border-slate-800">
                         {item.thumbnail ? (
-                          <img src={item.thumbnail} alt={item.title} className="w-full h-full object-cover" />
+                          <img
+                            src={item.thumbnail}
+                            alt={item.title}
+                            loading="lazy"
+                            onError={(e) => {
+                              e.currentTarget.onerror = null;
+                              e.currentTarget.src = '/assets/branding/bookkaaro-network-showcase.webp';
+                            }}
+                            className="w-full h-full object-cover"
+                          />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-slate-600">
                             <Film className="w-5 h-5" />
@@ -234,6 +319,126 @@ export const SourceAssignmentModal: React.FC<SourceAssignmentModalProps> = ({
                       </button>
                     </div>
                   ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 1B: FREE DIGITAL TV & SPORTS DIRECTORY */}
+          {activeTab === 'free_tv' && (
+            <div className="space-y-3">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+                  <input
+                    type="text"
+                    value={freeSearch}
+                    onChange={(e) => setFreeSearch(e.target.value)}
+                    placeholder="Search Sports, Football, Cricket, News, Movies, Business..."
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                  />
+                </div>
+              </div>
+
+              {/* Category Filter Tabs */}
+              <div className="flex items-center gap-1 overflow-x-auto pb-1">
+                {FREE_CHANNEL_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => {
+                      setFreeCategory(cat);
+                      if (cat !== 'All' && cat !== 'Sports') setFreeSportSub('All Sports');
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                      freeCategory === cat
+                        ? 'bg-cyan-600 text-white'
+                        : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              {/* Sports Discipline Filter */}
+              {(freeCategory === 'All' || freeCategory === 'Sports') && (
+                <div className="flex items-center gap-1 overflow-x-auto pb-1">
+                  <span className="text-[10px] font-mono text-slate-500 pr-1 shrink-0">Sports:</span>
+                  {SPORTS_SUBCATEGORIES.map((sub) => (
+                    <button
+                      key={sub}
+                      type="button"
+                      onClick={() => {
+                        if (sub !== 'All Sports') setFreeCategory('Sports');
+                        setFreeSportSub(sub);
+                      }}
+                      className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                        freeSportSub === sub
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'
+                      }`}
+                    >
+                      {sub}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {filteredFreeChannels.length === 0 ? (
+                <div className="text-center py-8 text-slate-400 border border-dashed border-slate-800 rounded-xl text-xs">
+                  No free channels match this filter.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {filteredFreeChannels.slice(0, freeVisibleLimit).map((ch) => (
+                      <div
+                        key={ch.id}
+                        onClick={() =>
+                          handleSelect(
+                            getPlayableFreeChannelUrl(ch),
+                            ch.name,
+                            undefined,
+                            ch.streamUrl,
+                            ch.id
+                          )
+                        }
+                        className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-slate-800 bg-slate-950/70 hover:bg-slate-900 hover:border-cyan-500/70 cursor-pointer transition-colors group"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <ChannelBrandIcon
+                            iconKey={ch.iconKey}
+                            shortCode={ch.shortCode}
+                            brandColor={ch.brandColor}
+                            size="sm"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-white truncate group-hover:text-cyan-300">
+                              {ch.name}
+                            </div>
+                            <div className="text-[10px] text-slate-400 font-mono truncate tabular-nums">
+                              CH {ch.channelNumber} · {ch.sportType || ch.category} · {ch.resolution}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="px-2 py-1 bg-cyan-600/20 text-cyan-300 group-hover:bg-cyan-600 group-hover:text-white rounded text-[10px] font-bold border border-cyan-500/40 shrink-0 whitespace-nowrap transition-colors">
+                          Assign
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {filteredFreeChannels.length > freeVisibleLimit && (
+                    <div className="flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => setFreeVisibleLimit((n) => n + 60)}
+                        className="px-4 py-2 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-cyan-300"
+                      >
+                        Show More Channels ({filteredFreeChannels.length - freeVisibleLimit} remaining)
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -312,44 +517,70 @@ export const SourceAssignmentModal: React.FC<SourceAssignmentModalProps> = ({
           {/* TAB 3: LINEAR CHANNELS */}
           {activeTab === 'channels' && (
             <div className="space-y-3">
-              <p className="text-xs text-slate-400">
-                Mirror an active live channel output into this monitor tile or switcher bus:
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {channels.map((ch) => {
-                  const liveShow =
-                    ch.programs?.find((p) => Date.now() >= p.startTime && Date.now() < p.endTime) ||
-                    ch.programs?.[0];
-                  const url = liveShow?.streamUrl || '/master_broadcast_feed.mp4';
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <p className="text-xs text-slate-400">
+                  Mirror an active live channel output ({channels.length} total) into this monitor tile or switcher bus:
+                </p>
+                <div className="relative w-full sm:w-56">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Filter CH #, name, sport..."
+                    className="w-full pl-8 pr-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[340px] overflow-y-auto pr-1">
+                {channels
+                  .filter((ch) => {
+                    const q = searchQuery.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      ch.channelName.toLowerCase().includes(q) ||
+                      String(ch.channelNumber).includes(q) ||
+                      (ch.category || '').toLowerCase().includes(q)
+                    );
+                  })
+                  .map((ch) => {
+                    const liveShow =
+                      ch.programs?.find((p) => Date.now() >= p.startTime && Date.now() < p.endTime) ||
+                      ch.programs?.[0];
+                    const url = liveShow?.streamUrl || '/master_broadcast_feed.mp4';
 
-                  return (
-                    <div
-                      key={ch.channelId}
-                      onClick={() => handleSelect(url, `CH ${ch.channelNumber}: ${ch.channelName}`, liveShow?.thumbnail)}
-                      className="p-3.5 rounded-xl border border-slate-800 bg-slate-950/60 hover:bg-emerald-950/30 hover:border-emerald-500/70 cursor-pointer transition-all flex items-center justify-between gap-3 group"
-                    >
-                      <div className="flex items-center gap-3 truncate">
-                        <span className="w-8 h-8 rounded-lg bg-emerald-950 text-emerald-400 border border-emerald-800 flex items-center justify-center font-mono font-bold text-xs shrink-0">
-                          {ch.channelNumber}
-                        </span>
-                        <div className="truncate">
-                          <div className="text-xs font-bold text-white group-hover:text-emerald-300 truncate">
-                            {ch.channelName}
-                          </div>
-                          <div className="text-[10px] text-slate-400 font-mono truncate">
-                            On Air: {liveShow?.title || 'Live Transmission'}
+                    return (
+                      <div
+                        key={ch.channelId}
+                        onClick={() => handleSelect(url, `CH ${ch.channelNumber}: ${ch.channelName}`, liveShow?.thumbnail)}
+                        className="p-3.5 rounded-xl border border-slate-800 bg-slate-950/60 hover:bg-emerald-950/30 hover:border-emerald-500/70 cursor-pointer transition-all flex items-center justify-between gap-3 group"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <ResilientChannelLogo
+                            logoUrl={ch.logoUrl}
+                            alt={ch.channelName}
+                            shortCode={ch.callSign}
+                            className="w-9 h-7 rounded object-contain bg-black border border-slate-700 shrink-0"
+                            fallbackSize="sm"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-white group-hover:text-emerald-300 truncate">
+                              CH {ch.channelNumber} · {ch.channelName}
+                            </div>
+                            <div className="text-[10px] text-slate-400 font-mono truncate">
+                              On Air: {liveShow?.title || 'Live Transmission'}
+                            </div>
                           </div>
                         </div>
+                        <button
+                          type="button"
+                          className="px-2.5 py-1 bg-emerald-600/20 text-emerald-300 group-hover:bg-emerald-600 group-hover:text-white rounded text-[10px] font-bold border border-emerald-500/40 shrink-0 transition-colors"
+                        >
+                          Mirror
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        className="px-2.5 py-1 bg-emerald-600/20 text-emerald-300 group-hover:bg-emerald-600 group-hover:text-white rounded text-[10px] font-bold border border-emerald-500/40 shrink-0 transition-colors"
-                      >
-                        Mirror
-                      </button>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
               </div>
             </div>
           )}

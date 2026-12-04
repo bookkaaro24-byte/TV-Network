@@ -41,6 +41,7 @@ export const VideoStitcherPanel: React.FC = () => {
     nonLinearAd,
     triggerNonLinearAd,
     dismissNonLinearAd,
+    setControlRoomInitialTab,
   } = useBroadcast();
 
   // Active Video Stitcher Session State
@@ -131,8 +132,9 @@ linear_seg_4924.ts`;
     const title = effectiveCreative?.title || adTitle;
     const advertiser = effectiveCreative?.advertiser || adAdvertiser;
     const streamUrl =
-      effectiveCreative?.videoUrl ||
-      'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4';
+      effectiveCreative?.videoUrl && effectiveCreative.videoUrl !== '/master_broadcast_feed.mp4'
+        ? effectiveCreative.videoUrl
+        : '/ads/ad_google_cloud.mp4';
 
     setSession((prev) => ({
       ...prev,
@@ -163,7 +165,20 @@ linear_seg_4924.ts`;
       thumbnailUrl: effectiveCreative?.thumbnailUrl,
     });
 
-    setNotification(`SSAI Ad Break Injected: "${title}" by ${advertiser} (${dur}s) - Live Stitched Playout Active!`);
+    // Also notify server-side HLS packager so STB/QAM manifests stitch SCTE-35 tags
+    fetch('/api/ssai/trigger', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channelId: 'ALL',
+        adTitle: title,
+        advertiser,
+        adCreativeUrl: streamUrl,
+        durationSeconds: dur,
+      }),
+    }).catch(() => {});
+
+    setNotification(`SSAI Ad Break Injected (Client Overlay + HLS SCTE-35 Packager): "${title}" by ${advertiser} (${dur}s)!`);
 
     // Complete break after duration
     setTimeout(() => {
@@ -190,7 +205,7 @@ linear_seg_4924.ts`;
       category: newAdCategory,
       durationSeconds: Number(newAdDuration) || 15,
       videoUrl: newAdVideoUrl.trim(),
-      thumbnailUrl: 'https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?auto=format&fit=crop&w=800&q=80',
+      thumbnailUrl: '/ads/ad_google_cloud.png',
       callToActionUrl: newAdCta.trim() || 'https://example.com',
       callToActionText: 'Visit Sponsor',
       description: 'Custom video ad ingested by broadcast engineer.',
@@ -256,6 +271,14 @@ linear_seg_4924.ts`;
 
         {/* Live Stitched Session URL */}
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setControlRoomInitialTab('ssai-packager')}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-950/60 hover:bg-amber-900/70 border border-amber-700/70 rounded-lg text-xs font-semibold text-amber-200 transition-colors"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>Live .m3u8 Inspector</span>
+          </button>
           <span className="font-mono text-xs text-slate-400 truncate max-w-[220px]">
             {session.sessionId}
           </span>
@@ -760,10 +783,10 @@ linear_seg_4924.ts`;
                     onClick={() => {
                       triggerNonLinearAd?.({
                         type: 'corner_bug',
-                        title: 'Apex Cloud Studio Ultra',
-                        advertiser: 'Apex Network Sponsor',
+                        title: 'Book Kaaro Cloud Studio Ultra',
+                        advertiser: 'Book Kaaro TV Network Sponsor',
                         tagline: 'High-performance 4K low-latency edge playout.',
-                        promoCode: 'APEX4K',
+                        promoCode: 'KAARO4K',
                         durationSeconds: 15,
                       });
                       setNotification('Triggered Corner Sponsor Bug for 15s (Broadcast Uninterrupted)');
@@ -778,10 +801,10 @@ linear_seg_4924.ts`;
                     onClick={() => {
                       triggerNonLinearAd?.({
                         type: 'corner_bug',
-                        title: 'Apex Cloud Studio Ultra',
-                        advertiser: 'Apex Network Sponsor',
+                        title: 'Book Kaaro Cloud Studio Ultra',
+                        advertiser: 'Book Kaaro TV Network Sponsor',
                         tagline: 'High-performance 4K low-latency edge playout.',
-                        promoCode: 'APEX4K',
+                        promoCode: 'KAARO4K',
                         durationSeconds: 30,
                       });
                       setNotification('Triggered Corner Sponsor Bug for 30s (Broadcast Uninterrupted)');

@@ -76,7 +76,7 @@ export const EPGScheduleEditorModal: React.FC<EPGScheduleEditorModalProps> = ({
   const [customStreamUrl, setCustomStreamUrl] = useState<string>('');
   const [category, setCategory] = useState<string>('AI');
   const [contentType, setContentType] = useState<ContentType>('podcast');
-  const [hostOrTeams, setHostOrTeams] = useState<string>('Apex Studio');
+  const [hostOrTeams, setHostOrTeams] = useState<string>('Book Kaaro Studio');
   const [description, setDescription] = useState<string>('');
   const [durationMinutes, setDurationMinutes] = useState<number>(30);
   const [scheduleTimeMode, setScheduleTimeMode] = useState<'now' | 'custom'>('now');
@@ -84,10 +84,11 @@ export const EPGScheduleEditorModal: React.FC<EPGScheduleEditorModalProps> = ({
     const d = new Date();
     return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
   });
-  const [broadcastImmediately, setBroadcastImmediately] = useState<boolean>(true);
+  const [broadcastImmediately, setBroadcastImmediately] = useState<boolean>(false);
 
   // Notifications
   const [feedback, setFeedback] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  const [pendingDeleteSlotId, setPendingDeleteSlotId] = useState<string | null>(null);
 
   // Active Target Channel Object
   const targetChannel = useMemo(() => {
@@ -119,11 +120,11 @@ export const EPGScheduleEditorModal: React.FC<EPGScheduleEditorModalProps> = ({
     setCustomStreamUrl('');
     setCategory('AI');
     setContentType('podcast');
-    setHostOrTeams('Apex Studio');
+    setHostOrTeams('Book Kaaro Studio');
     setDescription('');
     setDurationMinutes(30);
     setScheduleTimeMode('now');
-    setBroadcastImmediately(true);
+    setBroadcastImmediately(false);
   };
 
   // Handle Edit existing slot click
@@ -208,7 +209,7 @@ export const EPGScheduleEditorModal: React.FC<EPGScheduleEditorModalProps> = ({
       title: titleToUse,
       category,
       contentType,
-      hostOrTeams: hostOrTeams.trim() || 'Apex Studio',
+      hostOrTeams: hostOrTeams.trim() || 'Book Kaaro Studio',
       description: description.trim() || `Scheduled broadcast slot for Channel ${targetChannel?.channelNumber || 101}.`,
       streamUrl: resolvedStreamUrl,
       thumbnail: resolvedThumbnail,
@@ -226,11 +227,14 @@ export const EPGScheduleEditorModal: React.FC<EPGScheduleEditorModalProps> = ({
       showFeedback(`Added "${titleToUse}" to Channel ${targetChannel?.channelNumber} EPG.`);
     }
 
-    // Broadcast immediately if checked or if scheduleTimeMode is now
-    if (broadcastImmediately || scheduleTimeMode === 'now') {
+    // Assign quietly to target channel if scheduled for now without interrupting active main broadcast;
+    // only switch the main live TV player if operator explicitly checked broadcastImmediately.
+    if (broadcastImmediately) {
       assignVideoToChannel(selectedChannelId, programPayload, true);
       setActiveChannelId(selectedChannelId);
       setViewingMode('linear');
+    } else if (scheduleTimeMode === 'now') {
+      assignVideoToChannel(selectedChannelId, programPayload, false);
     }
 
     resetForm();
@@ -239,10 +243,16 @@ export const EPGScheduleEditorModal: React.FC<EPGScheduleEditorModalProps> = ({
 
   // Delete slot from channel
   const handleDeleteSlot = (programId: string, title: string) => {
-    if (window.confirm(`Remove "${title}" from Channel ${targetChannel?.channelNumber} schedule?`)) {
-      removeProgramFromChannelSchedule(selectedChannelId, programId);
-      showFeedback(`Removed "${title}" from schedule.`);
+    if (pendingDeleteSlotId !== programId) {
+      setPendingDeleteSlotId(programId);
+      setTimeout(() => {
+        setPendingDeleteSlotId((cur) => (cur === programId ? null : cur));
+      }, 4000);
+      return;
     }
+    setPendingDeleteSlotId(null);
+    removeProgramFromChannelSchedule(selectedChannelId, programId);
+    showFeedback(`Removed "${title}" from schedule.`);
   };
 
   // Broadcast slot on-air now
@@ -256,7 +266,7 @@ export const EPGScheduleEditorModal: React.FC<EPGScheduleEditorModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-fadeIn">
+    <div className="fixed inset-0 z-[110] bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-fadeIn">
       <div className="bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
         {/* Modal Top Header */}
         <div className="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between bg-slate-950/70">
@@ -304,31 +314,47 @@ export const EPGScheduleEditorModal: React.FC<EPGScheduleEditorModalProps> = ({
         )}
 
         {/* Channel Selector Ribbon */}
-        <div className="bg-slate-950/90 border-b border-slate-800/80 px-4 py-2 flex items-center gap-2 overflow-x-auto text-xs">
-          <span className="text-slate-400 font-semibold uppercase tracking-wider text-[11px] shrink-0 mr-1 flex items-center gap-1">
+        <div className="bg-slate-950/90 border-b border-slate-800/80 px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-slate-400 font-semibold uppercase tracking-wider text-[11px] shrink-0 flex items-center gap-1">
             <Tv className="w-3.5 h-3.5 text-blue-400" />
             <span>Channel:</span>
           </span>
-          {channels.map((ch) => {
-            const isSelected = ch.channelId === selectedChannelId || ch.channelId.replace('apex-', 'ch-') === selectedChannelId;
-            return (
-              <button
-                key={ch.channelId}
-                onClick={() => {
-                  setSelectedChannelId(ch.channelId);
-                  resetForm();
-                }}
-                className={`px-3 py-1.5 rounded-lg font-mono font-bold text-xs transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                  isSelected
-                    ? 'bg-red-600 text-white shadow-lg'
-                    : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800'
-                }`}
-              >
-                <span>CH {ch.channelNumber}</span>
-                <span className="text-[11px] opacity-80 font-normal">({ch.channelName})</span>
-              </button>
-            );
-          })}
+          <select
+            value={targetChannel?.channelId || selectedChannelId}
+            onChange={(e) => {
+              setSelectedChannelId(e.target.value);
+              resetForm();
+            }}
+            className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-red-500 max-w-xs"
+          >
+            {channels.map((ch) => (
+              <option key={ch.channelId} value={ch.channelId}>
+                CH {ch.channelNumber} · {ch.channelName} ({ch.category || ch.callSign})
+              </option>
+            ))}
+          </select>
+          <div className="flex items-center gap-1.5 overflow-x-auto">
+            {channels.slice(0, 10).map((ch) => {
+              const isSelected = ch.channelId === selectedChannelId || ch.channelId.replace('apex-', 'ch-') === selectedChannelId;
+              return (
+                <button
+                  key={ch.channelId}
+                  type="button"
+                  onClick={() => {
+                    setSelectedChannelId(ch.channelId);
+                    resetForm();
+                  }}
+                  className={`px-2.5 py-1 rounded-lg font-mono font-bold text-[11px] transition-all whitespace-nowrap shrink-0 flex items-center gap-1 ${
+                    isSelected
+                      ? 'bg-red-600 text-white shadow-lg'
+                      : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800'
+                  }`}
+                >
+                  <span>CH {ch.channelNumber}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* View Mode Tabs: Add Show vs Schedule List */}
@@ -634,7 +660,7 @@ export const EPGScheduleEditorModal: React.FC<EPGScheduleEditorModalProps> = ({
                         onChange={() => setScheduleTimeMode('custom')}
                         className="text-blue-600 focus:ring-0"
                       />
-                      <span>Specific Time (UTC)</span>
+                      <span>Specific Time (Local)</span>
                     </label>
                   </div>
                 </div>
@@ -660,7 +686,7 @@ export const EPGScheduleEditorModal: React.FC<EPGScheduleEditorModalProps> = ({
                     className="rounded text-red-600 focus:ring-0"
                   />
                   <span className="font-semibold text-white">
-                    Broadcast immediately live to Channel {targetChannel?.channelNumber} upon saving
+                    Also switch main live TV player to Channel {targetChannel?.channelNumber} now (leave unchecked to keep current broadcast uninterrupted)
                   </span>
                 </label>
               </div>
@@ -799,10 +825,14 @@ export const EPGScheduleEditorModal: React.FC<EPGScheduleEditorModalProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDeleteSlot(prog.id, prog.title)}
-                          className="p-1.5 rounded text-slate-500 hover:text-red-400 bg-slate-800 hover:bg-red-950/40 transition-colors"
-                          title="Remove from channel schedule"
+                          className={`p-1.5 rounded text-xs font-semibold transition-colors ${
+                            pendingDeleteSlotId === prog.id
+                              ? 'bg-red-600 text-white px-2'
+                              : 'text-slate-500 hover:text-red-400 bg-slate-800 hover:bg-red-950/40'
+                          }`}
+                          title={pendingDeleteSlotId === prog.id ? 'Click again to confirm deletion' : 'Remove from channel schedule'}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          {pendingDeleteSlotId === prog.id ? 'Confirm?' : <Trash2 className="w-3.5 h-3.5" />}
                         </button>
                       </div>
                     </div>

@@ -34,9 +34,20 @@ const VIDEO_MIME_TYPES = [
   'video/quicktime', // .mov
   'video/x-matroska', // .mkv
   'video/avi',
+  'video/x-msvideo',
   'video/ogg',
+  'video/mp2t',
+  'video/3gpp',
+  'video/mpeg',
   'application/x-mpegURL', // .m3u8
   'application/vnd.apple.mpegurl',
+  'audio/mpeg', // mp3
+  'audio/mp4', // m4a
+  'audio/wav',
+  'audio/x-wav',
+  'audio/aac',
+  'audio/ogg',
+  'audio/webm',
 ];
 
 /**
@@ -45,40 +56,79 @@ const VIDEO_MIME_TYPES = [
 export async function listDriveFiles(
   accessToken: string,
   folderId: string = 'root',
-  searchQuery?: string
+  searchQuery?: string,
+  includeAllNonFolders: boolean = false
 ): Promise<{ files: GoogleDriveFile[]; folders: GoogleDriveFile[] }> {
   if (!accessToken) {
     throw new Error('Access token is required to access Google Drive API.');
   }
 
   // Construct Drive query: not trashed, within parent folder, matching video types or folders
-  let q = `'${folderId}' in parents and trashed = false`;
+  let q: string;
+  if (folderId === 'sharedWithMe') {
+    q = 'sharedWithMe = true and trashed = false';
+  } else if (folderId === 'all') {
+    q = 'trashed = false';
+  } else {
+    q = `'${folderId}' in parents and trashed = false`;
+  }
 
   if (searchQuery && searchQuery.trim()) {
     const escaped = searchQuery.replace(/'/g, "\\'");
-    q = `trashed = false and name contains '${escaped}'`;
+    if (folderId === 'root' || folderId === 'all') {
+      q = `trashed = false and name contains '${escaped}'`;
+    } else {
+      q = `${q} and name contains '${escaped}'`;
+    }
   }
 
   const fields = 'files(id, name, mimeType, size, modifiedTime, thumbnailLink, webViewLink, webContentLink, iconLink)';
-  const pageSize = 50;
+  const pageSize = 100;
 
-  const url = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
+  // Include supportsAllDrives & includeItemsFromAllDrives so Team Drives and shared items are fully visible
+  const queryParams = `q=${encodeURIComponent(
     q
-  )}&fields=${encodeURIComponent(fields)}&pageSize=${pageSize}&orderBy=folder,name`;
+  )}&fields=${encodeURIComponent(fields)}&pageSize=${pageSize}&orderBy=folder,modifiedTime desc&supportsAllDrives=true&includeItemsFromAllDrives=true`;
 
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      Accept: 'application/json',
-    },
-  });
+  let response: Response;
+  try {
+    // 1. Try backend proxy first to avoid browser CORS issues on errors
+    response = await fetch(`/api/drive/files?${queryParams}`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/json',
+      },
+    });
+  } catch {
+    // 2. Direct fallback
+    const directUrl = `https://www.googleapis.com/drive/v3/files?${queryParams}`;
+    response = await fetch(directUrl, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/json',
+      },
+    });
+  }
 
   if (!response.ok) {
     const errData = await response.json().catch(() => ({}));
-    throw new Error(
-      errData.error?.message || `Failed to fetch Google Drive files (HTTP ${response.status})`
-    );
+    const rawMsg = errData.error?.message || errData.message || `HTTP ${response.status}`;
+    if (
+      response.status === 401 ||
+      rawMsg.toLowerCase().includes('credential') ||
+      rawMsg.toLowerCase().includes('token') ||
+      rawMsg.toLowerCase().includes('auth') ||
+      rawMsg.toLowerCase().includes('unauthorized')
+    ) {
+      const authErr: any = new Error(
+        'Google Drive authorization token has expired or is invalid. Please click "Reconnect Google Drive" to refresh your session.'
+      );
+      authErr.isAuthExpired = true;
+      throw authErr;
+    }
+    throw new Error(rawMsg || `Failed to fetch Google Drive files (HTTP ${response.status})`);
   }
 
   const data = await response.json();
@@ -90,8 +140,10 @@ export async function listDriveFiles(
   rawFiles.forEach((item) => {
     const isFolder = item.mimeType === 'application/vnd.google.apps.folder';
     const isVideo =
+      item.mimeType.startsWith('video/') ||
+      item.mimeType.startsWith('audio/') ||
       VIDEO_MIME_TYPES.includes(item.mimeType) ||
-      /\.(mp4|webm|mov|mkv|avi|m3u8|ts)$/i.test(item.name);
+      /\.(mp4|webm|mov|mkv|avi|m3u8|ts|m4v|mp3|wav|aac|m4a|flac|ogg)$/i.test(item.name);
 
     const formatted: GoogleDriveFile = {
       id: item.id,
@@ -109,7 +161,7 @@ export async function listDriveFiles(
 
     if (isFolder) {
       folders.push(formatted);
-    } else {
+    } else if (isVideo || includeAllNonFolders) {
       files.push(formatted);
     }
   });
@@ -245,7 +297,7 @@ export async function uploadFileToDrive(
   const metadata: Record<string, any> = {
     name: fileName,
     mimeType: mimeType,
-    description: 'Uploaded from Apex Digital TV Network Playout Studio',
+    description: 'Uploaded from Book Kaaro TV Network Playout Studio',
   };
 
   if (folderId && folderId !== 'root') {

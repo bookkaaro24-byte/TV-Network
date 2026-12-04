@@ -26,6 +26,7 @@ import { saveMediaToStorage } from '../services/mediaStorageService';
 import { BroadcastLogger } from '../services/broadcastLogger';
 import { SAMPLE_STREAMS } from '../data/mockBroadcastData';
 import { extractYouTubeVideoId, getYouTubeThumbnailUrl, VERIFIED_YOUTUBE_FEEDS } from '../utils/youtube';
+import { buildYouTubeEmbedUrl } from '../services/streamAuditService';
 import {
   X,
   Upload,
@@ -57,6 +58,8 @@ export const MediaUploadModal: React.FC = () => {
   const {
     isUploadModalOpen,
     setIsUploadModalOpen,
+    uploadModalTab,
+    setUploadModalTab,
     addCustomVodProgram,
     channels,
     activeChannelId,
@@ -69,7 +72,14 @@ export const MediaUploadModal: React.FC = () => {
   } = useBroadcast();
 
   // Mode: local file vs Google Drive vs direct URL vs YouTube
-  const [ingestMode, setIngestMode] = useState<'file' | 'drive' | 'url' | 'youtube'>('file');
+  const [ingestMode, setIngestMode] = useState<'file' | 'drive' | 'url' | 'youtube'>(uploadModalTab || 'file');
+
+  useEffect(() => {
+    if (isUploadModalOpen && uploadModalTab) {
+      setIngestMode(uploadModalTab);
+    }
+  }, [isUploadModalOpen, uploadModalTab]);
+
   const [youtubeTokenInput, setYoutubeTokenInput] = useState<string>(
     () => googleAccessToken || ''
   );
@@ -97,7 +107,7 @@ export const MediaUploadModal: React.FC = () => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileDetails, setFileDetails] = useState<{ sizeMb: string; resolution: string } | null>(null);
 
-  // Google Drive State
+  // Google Drive State & Enhancements
   const [driveFolders, setDriveFolders] = useState<GoogleDriveFile[]>([]);
   const [driveFiles, setDriveFiles] = useState<GoogleDriveFile[]>([]);
   const [currentFolderId, setCurrentFolderId] = useState<string>('root');
@@ -108,6 +118,9 @@ export const MediaUploadModal: React.FC = () => {
   const [driveError, setDriveError] = useState<string | null>(null);
   const [selectedDriveFile, setSelectedDriveFile] = useState<GoogleDriveFile | null>(null);
   const [driveSearchInput, setDriveSearchInput] = useState<string>('');
+  const [driveUrlInput, setDriveUrlInput] = useState<string>('');
+  const [driveFilterMode, setDriveFilterMode] = useState<'all' | 'videos' | 'shared'>('videos');
+  const [driveCustomToken, setDriveCustomToken] = useState<string>('');
   const [saveToDriveAlso, setSaveToDriveAlso] = useState<boolean>(false);
   const [isTranscoding, setIsTranscoding] = useState<boolean>(false);
   const [transcodingStatus, setTranscodingStatus] = useState<string | null>(null);
@@ -257,20 +270,79 @@ export const MediaUploadModal: React.FC = () => {
     }
   }, [streamUrl]);
 
-  const loadDriveContent = async (folderId: string, search?: string) => {
-    if (!googleAccessToken) return;
+  const [isDriveAuthExpired, setIsDriveAuthExpired] = useState<boolean>(false);
+
+  const handleReconnectDrive = async () => {
     setIsDriveLoading(true);
     setDriveError(null);
     try {
-      const result = await listDriveFiles(googleAccessToken, folderId, search);
+      const newToken = await signIn();
+      if (newToken) {
+        setGoogleAccessToken(newToken);
+        setIsDriveAuthExpired(false);
+        const mode = driveFilterMode;
+        const targetFolderId = mode === 'shared' ? 'sharedWithMe' : (mode === 'all' && currentFolderId === 'root') ? 'all' : currentFolderId;
+        const result = await listDriveFiles(newToken, targetFolderId, driveSearchInput, mode === 'all');
+        setDriveFolders(result.folders);
+        setDriveFiles(result.files);
+      } else {
+        setDriveError('Sign-in was cancelled or no OAuth token was returned. You can also paste your link in Fast-Track Link Ingest.');
+      }
+    } catch (err: any) {
+      console.error('Reconnect error:', err);
+      setDriveError(err?.message || 'Failed to reconnect Google Drive account.');
+    } finally {
+      setIsDriveLoading(false);
+    }
+  };
+
+  const loadDriveContent = async (folderId: string, search?: string, filterModeOverride?: 'all' | 'videos' | 'shared') => {
+    const token = googleAccessToken || driveCustomToken;
+    if (!token) return;
+    setIsDriveLoading(true);
+    setDriveError(null);
+    try {
+      const mode = filterModeOverride || driveFilterMode;
+      const targetFolderId = mode === 'shared' ? 'sharedWithMe' : (mode === 'all' && folderId === 'root') ? 'all' : folderId;
+      const includeAllNonFolders = mode === 'all';
+      const result = await listDriveFiles(token, targetFolderId, search, includeAllNonFolders);
       setDriveFolders(result.folders);
       setDriveFiles(result.files);
+      setIsDriveAuthExpired(false);
     } catch (err: any) {
       console.error('Failed to load Google Drive content:', err);
+      const isExpired = err?.isAuthExpired ||
+        err?.message?.toLowerCase().includes('credential') ||
+        err?.message?.toLowerCase().includes('token') ||
+        err?.message?.toLowerCase().includes('auth') ||
+        err?.message?.toLowerCase().includes('failed to fetch');
+      setIsDriveAuthExpired(Boolean(isExpired));
       setDriveError(err?.message || 'Could not load files from Google Drive.');
     } finally {
       setIsDriveLoading(false);
     }
+  };
+
+  const handleDirectDriveUrlSubmit = (urlOrId: string) => {
+    if (!urlOrId || !urlOrId.trim()) return;
+    const fileId = extractDriveFileId(urlOrId.trim());
+    if (!fileId) {
+      setDriveError('Could not detect a valid Google Drive file ID. Please provide a link formatted as https://drive.google.com/file/d/FILE_ID/view');
+      return;
+    }
+    const embedUrl = getDriveEmbedUrl(fileId);
+    setStreamUrl(embedUrl);
+    setSelectedDriveFile({
+      id: fileId,
+      name: title || `Google Drive Video (${fileId.slice(0, 8)})`,
+      mimeType: 'video/mp4',
+      isVideo: true,
+      webViewLink: `https://drive.google.com/file/d/${fileId}/view`,
+    });
+    if (!title.trim()) {
+      setTitle('Google Drive Broadcast Ingest');
+    }
+    setDriveError(null);
   };
 
   const handleNavigateFolder = (folder: GoogleDriveFile) => {
@@ -421,9 +493,9 @@ export const MediaUploadModal: React.FC = () => {
       try {
         let result: any = null;
 
-        // If file is > 12MB, upload via chunked protocol (/api/upload-chunk) to avoid Cloud Run / proxy timeouts
-        if (file.size > 12 * 1024 * 1024) {
-          const CHUNK_SIZE = 5 * 1024 * 1024;
+        // If file is > 4MB, upload via chunked protocol (/api/upload-chunk) to stay safely under Cloud Run / proxy limits
+        if (file.size > 4 * 1024 * 1024) {
+          const CHUNK_SIZE = 3 * 1024 * 1024;
           const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
           const uploadId = `up-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
 
@@ -479,11 +551,11 @@ export const MediaUploadModal: React.FC = () => {
             videoCodec: result.videoCodec,
           });
 
-          // Set the permanent server stream URL and immediately reload preview video
-          const freshStreamUrl = `${result.streamUrl}?v=${Date.now()}`;
-          setStreamUrl(freshStreamUrl);
+          // Set the clean persistent server stream URL and reload preview video
+          const cleanServerUrl = result.streamUrl;
+          setStreamUrl(cleanServerUrl);
           if (previewVideoRef.current) {
-            previewVideoRef.current.src = freshStreamUrl;
+            previewVideoRef.current.src = `${cleanServerUrl}?v=${Date.now()}`;
             previewVideoRef.current.load();
           }
           setVideoPlaybackNotice(null);
@@ -504,21 +576,21 @@ export const MediaUploadModal: React.FC = () => {
 
           setTranscodingStatus(
             result.wasTranscoded
-              ? '✨ Converted to Universal H.264/AAC MP4. Video & Audio playback 100% verified.'
-              : '✅ Stream verified 100% web-ready with fast-start streaming headers.'
+              ? 'Converted to Universal H.264/AAC MP4. Video & Audio playback verified.'
+              : 'Stream verified web-ready with fast-start streaming headers.'
           );
           setUploadProgress(null);
           return result;
         }
       } catch (apiErr: any) {
-        console.warn('API upload error, using local fallback:', apiErr);
+        console.warn('API upload error:', apiErr);
         BroadcastLogger.logIngest(
           'TRANSCODE_ERROR',
-          `API upload notice: ${String(apiErr?.message || apiErr)}. Using local video engine.`,
+          `API upload notice: ${String(apiErr?.message || apiErr)}. Using local browser vault.`,
           { error: String(apiErr) },
           'warn'
         );
-        setTranscodingStatus('Uploaded to local broadcast vault.');
+        setTranscodingStatus('Server upload interrupted — stored in local browser vault (re-upload for cross-device TV playback).');
         setUploadProgress(null);
       } finally {
         setIsTranscoding(false);
@@ -583,9 +655,8 @@ export const MediaUploadModal: React.FC = () => {
       let finalPlayUrl = resolvedStreamUrl;
       if (ingestMode === 'file' && serverVideoData?.streamUrl) {
         finalPlayUrl = serverVideoData.streamUrl;
-      }
-      if (ingestMode === 'file' && isTranscoding && activeUploadPromiseRef.current) {
-        setUploadProgress('Finalizing universal H.264 stream transcoding (100% video/audio)...');
+      } else if (ingestMode === 'file' && activeUploadPromiseRef.current) {
+        setUploadProgress('Finalizing universal H.264 stream upload & transcode...');
         try {
           const transcodeResult = await activeUploadPromiseRef.current;
           if (transcodeResult?.streamUrl) {
@@ -594,6 +665,9 @@ export const MediaUploadModal: React.FC = () => {
         } catch (err) {
           console.warn('Wait for transcode error:', err);
         }
+      }
+      if (finalPlayUrl.startsWith('/api/stream/') && finalPlayUrl.includes('?v=')) {
+        finalPlayUrl = finalPlayUrl.split('?')[0];
       }
 
       // If local file was uploaded, store in IndexedDB as well for permanent persistence
@@ -626,8 +700,23 @@ export const MediaUploadModal: React.FC = () => {
 
       // Check for Google Drive URL paste
       const driveId = extractDriveFileId(finalPlayUrl);
+      const effectiveDriveToken = googleAccessToken || driveCustomToken;
       if (driveId && !finalPlayUrl.includes('/preview') && !finalPlayUrl.startsWith('blob:')) {
         finalPlayUrl = getDriveEmbedUrl(driveId);
+      }
+
+      // Preserve the authentic server-playable URL (Drive proxy, /api/stream/*, or remote MP4/HLS)
+      let resolvedServerUrl: string | undefined = undefined;
+      if (finalPlayUrl.startsWith('/api/')) {
+        resolvedServerUrl = finalPlayUrl;
+      } else if (driveId && effectiveDriveToken) {
+        resolvedServerUrl = `/api/drive/media/${driveId}?access_token=${encodeURIComponent(effectiveDriveToken)}`;
+      } else if (
+        (finalPlayUrl.startsWith('http://') || finalPlayUrl.startsWith('https://')) &&
+        !extractYouTubeVideoId(finalPlayUrl) &&
+        !finalPlayUrl.includes('drive.google.com')
+      ) {
+        resolvedServerUrl = finalPlayUrl;
       }
 
       const ytIdThumb = extractYouTubeVideoId(finalPlayUrl);
@@ -644,12 +733,13 @@ export const MediaUploadModal: React.FC = () => {
         startTime: Date.now(),
         endTime: Date.now() + (durationMinutes || 30) * 60 * 1000,
         streamUrl: finalPlayUrl,
+        ...(resolvedServerUrl ? { serverStreamUrl: resolvedServerUrl } : {}),
         contentType: contentType,
         description:
           description.trim() ||
           `High-definition broadcast video ingest in ${aspectRatio} format.`,
         thumbnail: resolvedThumb,
-        hostOrTeams: hostOrTeams.trim() || (currentUser?.displayName ? `Uploaded by ${currentUser.displayName}` : 'Apex Video Ingest'),
+        hostOrTeams: hostOrTeams.trim() || (currentUser?.displayName ? `Uploaded by ${currentUser.displayName}` : 'Book Kaaro Video Ingest'),
         durationMinutes: durationMinutes || 30,
         tags: ['Custom Ingest', category, contentType, aspectRatio],
       };
@@ -711,8 +801,8 @@ export const MediaUploadModal: React.FC = () => {
   if (!isUploadModalOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-      <div className="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-3xl max-h-[94vh] flex flex-col shadow-2xl overflow-hidden animate-fadeIn my-auto">
+    <div className="fixed inset-0 z-[110] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+      <div className="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-4xl max-h-[96vh] flex flex-col shadow-2xl overflow-hidden animate-fadeIn my-auto">
         {/* Header */}
         <div className="bg-slate-950 px-6 py-4 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -852,31 +942,132 @@ export const MediaUploadModal: React.FC = () => {
           {/* ========================================================= */}
           {ingestMode === 'drive' && (
             <div className="space-y-4">
-              {!googleAccessToken ? (
-                <div className="bg-slate-950 border border-amber-600/40 rounded-xl p-6 text-center space-y-3">
-                  <div className="w-12 h-12 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mx-auto text-amber-400">
-                    <HardDrive className="w-6 h-6" />
+              {/* Feature A: Fast-Track Google Drive Link or File ID Ingest (Always Visible) */}
+              <div className="bg-slate-950 p-4 rounded-xl border border-amber-500/40 space-y-3 shadow-lg">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-bold text-amber-300 uppercase tracking-wider">
+                    <HardDrive className="w-4 h-4 text-amber-400" />
+                    <span>Instant Google Drive Link Ingest</span>
+                    <span className="text-[10px] bg-amber-950 text-amber-400 border border-amber-800 px-1.5 py-0.2 rounded font-mono">
+                      NO OAUTH REQUIRED
+                    </span>
                   </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-white">Connect Your Google Drive</h4>
-                    <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
-                      Access your videos stored in Google Drive folders and broadcast them directly through the TV network.
-                    </p>
-                  </div>
+                  <span className="text-[11px] text-slate-400 hidden sm:inline">
+                    Paste any viewable Google Drive file link or raw File ID
+                  </span>
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={driveUrlInput}
+                    onChange={(e) => setDriveUrlInput(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && handleDirectDriveUrlSubmit(driveUrlInput)}
+                    placeholder="https://drive.google.com/file/d/1B_xyz.../view, /preview, or File ID"
+                    className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 font-mono"
+                  />
                   <button
                     type="button"
-                    onClick={() => signIn()}
-                    className="px-5 py-2.5 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-lg shadow-lg flex items-center gap-2 mx-auto transition-all"
+                    onClick={() => handleDirectDriveUrlSubmit(driveUrlInput)}
+                    className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-lg transition-colors shadow-md flex items-center gap-1.5 shrink-0"
                   >
-                    <LogIn className="w-4 h-4" />
-                    <span>Authorize Google Drive</span>
+                    <Play className="w-3.5 h-3.5 fill-white" />
+                    <span>Load Drive Video</span>
                   </button>
                 </div>
-              ) : (
-                <div className="space-y-3">
-                  {/* Drive Breadcrumb Bar */}
-                  <div className="flex items-center justify-between bg-slate-950 px-3 py-2 rounded-lg border border-slate-800 text-xs">
-                    <div className="flex items-center gap-1 overflow-x-auto py-0.5">
+
+                <p className="text-[11px] text-slate-400">
+                  Tip: Set Google Drive file sharing to <strong className="text-amber-300">Anyone with the link</strong> or connect your Google Drive OAuth account below to allow server-side YouTube Live encoding.
+                </p>
+              </div>
+
+              {/* Feature B: Google Drive Account Authentication & Custom Token Ingest */}
+              <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400">
+                      <HardDrive className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-bold text-white flex items-center gap-2">
+                        <span>Google Drive Cloud Folder Explorer</span>
+                        {(googleAccessToken || driveCustomToken) && (
+                          <span className="text-[10px] bg-emerald-950 text-emerald-400 border border-emerald-800 px-1.5 py-0.2 rounded font-mono font-bold flex items-center gap-1">
+                            <Check className="w-3 h-3" />
+                            <span>Connected</span>
+                          </span>
+                        )}
+                      </h4>
+                      <p className="text-[11px] text-slate-400">
+                        Browse your Google Drive folders, shared drives, and video files directly.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {!googleAccessToken ? (
+                      <button
+                        type="button"
+                        onClick={handleReconnectDrive}
+                        className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-lg shadow flex items-center gap-1.5 transition-all"
+                      >
+                        <LogIn className="w-3.5 h-3.5" />
+                        <span>Authorize Google Drive</span>
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-mono text-emerald-400 bg-emerald-950/80 border border-emerald-800 px-2.5 py-1 rounded">
+                          {currentUser?.email || 'Connected'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleReconnectDrive}
+                          disabled={isDriveLoading}
+                          className="px-2.5 py-1 bg-amber-600/90 hover:bg-amber-500 text-white text-[11px] font-bold rounded shadow transition-all flex items-center gap-1.5"
+                          title="Click to refresh your Google OAuth token if session has expired"
+                        >
+                          <RefreshCw className={`w-3 h-3 ${isDriveLoading ? 'animate-spin' : ''}`} />
+                          <span>Refresh Token</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Optional Custom Token Override (ya29...) for Iframe Security Resilience */}
+                <div className="pt-2 border-t border-slate-800/80 flex flex-wrap sm:flex-nowrap gap-2 items-center text-xs">
+                  <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                    Bearer Token Override:
+                  </span>
+                  <input
+                    type="password"
+                    value={driveCustomToken}
+                    onChange={(e) => setDriveCustomToken(e.target.value.trim())}
+                    placeholder="Optional ya29... token if popup authentication is restricted"
+                    className="flex-1 bg-slate-900 border border-slate-800 rounded px-2.5 py-1 text-xs text-white placeholder-slate-600 font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (driveCustomToken) {
+                        setGoogleAccessToken(driveCustomToken);
+                        loadDriveContent('root', undefined, driveFilterMode);
+                      }
+                    }}
+                    className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded shrink-0 transition-colors"
+                  >
+                    Apply Token
+                  </button>
+                </div>
+              </div>
+
+              {/* Feature C: Google Drive Breadcrumbs, Filters & Explorer */}
+              {(googleAccessToken || driveCustomToken) && (
+                <div className="space-y-2.5">
+                  {/* Filter Modes & Breadcrumb Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950 px-3 py-2 rounded-lg border border-slate-800 text-xs">
+                    {/* Breadcrumbs */}
+                    <div className="flex items-center gap-1 overflow-x-auto py-0.5 flex-1 min-w-[200px]">
                       {breadcrumbs.map((crumb, idx) => (
                         <React.Fragment key={crumb.id}>
                           {idx > 0 && <ChevronRight className="w-3 h-3 text-slate-600 shrink-0" />}
@@ -885,7 +1076,7 @@ export const MediaUploadModal: React.FC = () => {
                             onClick={() => handleBreadcrumbClick(idx)}
                             className={`px-1.5 py-0.5 rounded font-mono text-xs hover:bg-slate-800 transition-colors ${
                               idx === breadcrumbs.length - 1
-                                ? 'text-amber-400 font-bold'
+                                ? 'text-amber-400 font-bold bg-amber-950/40'
                                 : 'text-slate-400 hover:text-white'
                             }`}
                           >
@@ -895,14 +1086,60 @@ export const MediaUploadModal: React.FC = () => {
                       ))}
                     </div>
 
+                    {/* Filter Mode Selector */}
+                    <div className="flex items-center gap-1 text-[11px] font-semibold bg-slate-900 p-0.5 rounded border border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDriveFilterMode('videos');
+                          loadDriveContent(currentFolderId, driveSearchInput, 'videos');
+                        }}
+                        className={`px-2 py-0.5 rounded transition-all ${
+                          driveFilterMode === 'videos'
+                            ? 'bg-amber-600 text-white font-bold'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Videos Only
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDriveFilterMode('all');
+                          loadDriveContent(currentFolderId, driveSearchInput, 'all');
+                        }}
+                        className={`px-2 py-0.5 rounded transition-all ${
+                          driveFilterMode === 'all'
+                            ? 'bg-amber-600 text-white font-bold'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        All Files
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDriveFilterMode('shared');
+                          loadDriveContent('sharedWithMe', driveSearchInput, 'shared');
+                        }}
+                        className={`px-2 py-0.5 rounded transition-all ${
+                          driveFilterMode === 'shared'
+                            ? 'bg-amber-600 text-white font-bold'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Shared with Me
+                      </button>
+                    </div>
+
                     <button
                       type="button"
-                      onClick={() => loadDriveContent(currentFolderId)}
+                      onClick={() => loadDriveContent(currentFolderId, driveSearchInput, driveFilterMode)}
                       disabled={isDriveLoading}
-                      className="p-1 text-slate-400 hover:text-white rounded hover:bg-slate-800 transition-colors"
+                      className="p-1.5 text-slate-400 hover:text-white rounded hover:bg-slate-800 transition-colors"
                       title="Refresh Folder"
                     >
-                      <RefreshCw className={`w-3.5 h-3.5 ${isDriveLoading ? 'animate-spin' : ''}`} />
+                      <RefreshCw className={`w-3.5 h-3.5 ${isDriveLoading ? 'animate-spin text-amber-400' : ''}`} />
                     </button>
                   </div>
 
@@ -912,53 +1149,85 @@ export const MediaUploadModal: React.FC = () => {
                       type="text"
                       value={driveSearchInput}
                       onChange={(e) => setDriveSearchInput(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && loadDriveContent(currentFolderId, driveSearchInput)}
-                      placeholder="Search video files in Drive..."
+                      onKeyDown={(e) => e.key === 'Enter' && loadDriveContent(currentFolderId, driveSearchInput, driveFilterMode)}
+                      placeholder="Search files or folders in your Google Drive..."
                       className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
                     />
                     <button
                       type="button"
-                      onClick={() => loadDriveContent(currentFolderId, driveSearchInput)}
-                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-semibold rounded-lg text-slate-200"
+                      onClick={() => loadDriveContent(currentFolderId, driveSearchInput, driveFilterMode)}
+                      className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-semibold rounded-lg text-slate-200 transition-colors"
                     >
-                      Search
+                      Search Drive
                     </button>
                   </div>
 
-                  {/* Drive Content Explorer */}
-                  <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 min-h-[220px] max-h-[280px] overflow-y-auto space-y-2">
+                  {/* Drive Content Explorer — Expansive View */}
+                  <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 min-h-[320px] max-h-[440px] overflow-y-auto space-y-3 shadow-inner">
                     {isDriveLoading ? (
-                      <div className="flex flex-col items-center justify-center py-12 text-slate-400 text-xs gap-2">
-                        <RefreshCw className="w-5 h-5 animate-spin text-amber-400" />
-                        <span>Querying Google Drive API...</span>
+                      <div className="flex flex-col items-center justify-center py-16 text-slate-400 text-xs gap-2">
+                        <RefreshCw className="w-6 h-6 animate-spin text-amber-400" />
+                        <span className="font-semibold text-slate-300">Scanning Google Drive Files & Folders...</span>
                       </div>
                     ) : driveError ? (
-                      <div className="p-4 bg-red-950/60 border border-red-800/80 rounded-lg text-xs text-red-200 flex items-start gap-2">
-                        <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                        <div>
-                          <div className="font-bold">Google Drive Error</div>
-                          <div>{driveError}</div>
+                      <div className="p-4 bg-red-950/80 border border-red-800 rounded-xl text-xs text-red-200 flex flex-col gap-3 shadow-lg">
+                        <div className="flex items-start gap-2.5">
+                          <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+                          <div>
+                            <div className="font-bold text-red-300 text-sm">
+                              {isDriveAuthExpired ? 'Google Drive Session Expired / Unauthorized' : 'Google Drive Notice'}
+                            </div>
+                            <div className="mt-1 text-slate-300 leading-relaxed">{driveError}</div>
+                            <div className="mt-1.5 text-[11px] text-amber-300/80 font-mono">
+                              Tip: You can click "Reconnect Google Drive" below, or paste any video link in the Fast-Track Ingest bar above.
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Direct Re-Authentication Actions */}
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-red-900/60">
+                          <button
+                            type="button"
+                            onClick={handleReconnectDrive}
+                            className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-lg shadow-md flex items-center gap-2 text-xs transition-all"
+                          >
+                            <LogIn className="w-4 h-4" />
+                            <span>Reconnect Google Drive (Get Fresh Token)</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => loadDriveContent(currentFolderId, driveSearchInput, driveFilterMode)}
+                            className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>Retry Scanning</span>
+                          </button>
                         </div>
                       </div>
                     ) : driveFolders.length === 0 && driveFiles.length === 0 ? (
-                      <div className="text-center py-10 text-slate-500 text-xs">
-                        No subfolders or video files found in this folder.
+                      <div className="text-center py-14 text-slate-500 text-xs space-y-2">
+                        <HardDrive className="w-8 h-8 text-slate-600 mx-auto" />
+                        <p>No subfolders or media files found in this view.</p>
+                        <p className="text-[11px] text-slate-600">
+                          Try clicking "All Files" above or paste your video link in the Fast-Track Ingest bar.
+                        </p>
                       </div>
                     ) : (
                       <>
                         {/* Folders List */}
                         {driveFolders.length > 0 && (
-                          <div className="space-y-1">
-                            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500 px-1">
+                          <div className="space-y-1.5">
+                            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 px-1 font-bold">
                               Folders ({driveFolders.length})
                             </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
                               {driveFolders.map((folder) => (
                                 <button
                                   key={folder.id}
                                   type="button"
                                   onClick={() => handleNavigateFolder(folder)}
-                                  className="flex items-center gap-2 p-2 bg-slate-900/80 hover:bg-slate-800 border border-slate-800/90 rounded-lg text-left transition-colors group"
+                                  className="flex items-center gap-2 p-2 bg-slate-900/90 hover:bg-slate-800 border border-slate-800 rounded-lg text-left transition-all group hover:border-amber-500/50"
                                 >
                                   <Folder className="w-4 h-4 text-amber-400 shrink-0 group-hover:scale-110 transition-transform" />
                                   <span className="text-xs text-slate-200 truncate font-medium">
@@ -972,11 +1241,11 @@ export const MediaUploadModal: React.FC = () => {
 
                         {/* Video Files List */}
                         {driveFiles.length > 0 && (
-                          <div className="space-y-1 pt-2">
-                            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500 px-1">
-                              Videos ({driveFiles.length})
+                          <div className="space-y-1.5 pt-2">
+                            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 px-1 font-bold">
+                              Media Files ({driveFiles.length})
                             </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                               {driveFiles.map((file) => {
                                 const isSelected = selectedDriveFile?.id === file.id;
                                 return (
@@ -985,17 +1254,17 @@ export const MediaUploadModal: React.FC = () => {
                                     onClick={() => handleSelectDriveFile(file)}
                                     className={`flex items-center justify-between p-2.5 rounded-lg border cursor-pointer transition-all ${
                                       isSelected
-                                        ? 'bg-amber-950/60 border-amber-500 ring-1 ring-amber-500'
-                                        : 'bg-slate-900/80 hover:bg-slate-850 border-slate-800'
+                                        ? 'bg-amber-950/80 border-amber-500 ring-1 ring-amber-500 shadow-md'
+                                        : 'bg-slate-900/80 hover:bg-slate-800 border-slate-800 hover:border-slate-700'
                                     }`}
                                   >
-                                    <div className="flex items-center gap-2.5 truncate">
+                                    <div className="flex items-center gap-2.5 truncate min-w-0">
                                       <FileVideo
                                         className={`w-4 h-4 shrink-0 ${
                                           isSelected ? 'text-amber-400' : 'text-blue-400'
                                         }`}
                                       />
-                                      <div className="truncate">
+                                      <div className="truncate min-w-0">
                                         <div className="text-xs font-semibold text-white truncate">
                                           {file.name}
                                         </div>
@@ -1006,7 +1275,7 @@ export const MediaUploadModal: React.FC = () => {
                                     </div>
 
                                     {isSelected && (
-                                      <div className="w-5 h-5 rounded-full bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
+                                      <div className="w-5 h-5 rounded-full bg-amber-500 text-slate-950 flex items-center justify-center shrink-0 ml-2">
                                         <Check className="w-3 h-3 stroke-[3]" />
                                       </div>
                                     )}
@@ -1019,6 +1288,21 @@ export const MediaUploadModal: React.FC = () => {
                       </>
                     )}
                   </div>
+                </div>
+              )}
+
+              {/* Selected File Feedback Banner */}
+              {selectedDriveFile && (
+                <div className="p-3 bg-amber-950/60 border border-amber-500/60 rounded-xl flex items-center justify-between text-xs text-amber-200">
+                  <div className="flex items-center gap-2 truncate">
+                    <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span className="truncate">
+                      <strong>Selected:</strong> {selectedDriveFile.name} (Ready for Playout &amp; Broadcast)
+                    </span>
+                  </div>
+                  <span className="font-mono text-[10px] bg-amber-900/60 px-2 py-0.5 rounded border border-amber-700/60 shrink-0">
+                    ID: {selectedDriveFile.id.slice(0, 8)}...
+                  </span>
                 </div>
               )}
             </div>
@@ -1073,15 +1357,15 @@ export const MediaUploadModal: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setStreamUrl(SAMPLE_STREAMS.FOUR_K_UHD_SAMPLE);
-                    setTitle('4K Ultra HD Master Feed (Tears of Steel)');
-                    setCategory('Tech');
+                    setTitle('CH 104 Cinema HD Live HLS (.m3u8)');
+                    setCategory('Entertainment');
                     setContentType('podcast');
                     setAspectRatio('16:9');
                     setThumbnailUrl('https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?auto=format&fit=crop&w=800&q=80');
                   }}
                   className="text-[11px] bg-purple-950/80 border border-purple-700/60 hover:bg-purple-900 px-2.5 py-1 rounded text-purple-200 font-mono font-semibold"
                 >
-                  4K UHD MP4
+                  4K Cinema HLS
                 </button>
                 <button
                   type="button"
@@ -1201,7 +1485,7 @@ export const MediaUploadModal: React.FC = () => {
                     <Radio className="w-3 h-3 text-red-400" />
                     <span>Stream Live Now on:</span>
                   </span>
-                  {channels.slice(0, 4).map((ch) => (
+                  {channels.slice(0, 10).map((ch) => (
                     <button
                       key={`yt-quick-${ch.channelId}`}
                       type="button"
@@ -1379,12 +1663,14 @@ export const MediaUploadModal: React.FC = () => {
                   />
                 ) : ((streamUrl.includes('youtube.com') || streamUrl.includes('youtu.be')) || /^[a-zA-Z0-9_-]{11}$/.test(streamUrl.trim())) ? (
                   <iframe
-                    src={`https://www.youtube-nocookie.com/embed/${
-                      streamUrl.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/|live\/))([a-zA-Z0-9_-]{11})/)?.[1] ||
-                      (/^[a-zA-Z0-9_-]{11}$/.test(streamUrl.trim()) ? streamUrl.trim() : 'aqz-KE-bpKQ')
-                    }?autoplay=0&rel=0`}
+                    src={buildYouTubeEmbedUrl(
+                      streamUrl.match(/(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/|live\/))([a-zA-Z0-9_-]{11})/)?.[1] ||
+                        (/^[a-zA-Z0-9_-]{11}$/.test(streamUrl.trim()) ? streamUrl.trim() : 'aqz-KE-bpKQ'),
+                      { autoplay: false, mute: false, controls: true, playsinline: true }
+                    )}
+                    referrerPolicy="strict-origin-when-cross-origin"
                     className="w-full h-full border-0"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
                     allowFullScreen
                     title="YouTube Ingest Preview"
                   />
@@ -1649,7 +1935,7 @@ export const MediaUploadModal: React.FC = () => {
                   <div className="pt-1.5 animate-fadeIn">
                     <input
                       type="text"
-                      placeholder="Enter new channel name (e.g. Apex 4 Special Event Live)..."
+                      placeholder="Enter new channel name (e.g. News Kaaro Live)..."
                       value={customChannelNameInput}
                       onChange={(e) => setCustomChannelNameInput(e.target.value)}
                       className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-red-500"
@@ -1696,7 +1982,7 @@ export const MediaUploadModal: React.FC = () => {
               <Radio className="w-3.5 h-3.5 text-red-400" />
               <span>Assign Channel:</span>
             </span>
-            {channels.slice(0, 4).map((ch) => (
+            {channels.slice(0, 10).map((ch) => (
               <button
                 key={ch.channelId}
                 type="button"

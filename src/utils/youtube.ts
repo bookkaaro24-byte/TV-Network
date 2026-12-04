@@ -43,7 +43,11 @@ export function getYouTubeEmbedUrl(
   const auto = options?.autoplay !== false ? 1 : 0;
   const mute = options?.muted !== false ? 1 : 0;
   const loop = options?.loop ? `&loop=1&playlist=${videoId}` : '';
-  return `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=${auto}&mute=${mute}&enablejsapi=1&playsinline=1&rel=0${loop}`;
+  const originParam =
+    typeof window !== 'undefined'
+      ? `&origin=${encodeURIComponent(window.location.origin)}&widget_referrer=${encodeURIComponent(window.location.origin)}`
+      : '';
+  return `https://www.youtube.com/embed/${videoId}?autoplay=${auto}&mute=${mute}&enablejsapi=1&playsinline=1&rel=0${loop}${originParam}`;
 }
 
 export function getYouTubeThumbnailUrl(videoId: string): string {
@@ -112,41 +116,60 @@ export function loadYouTubeIframeApi(): Promise<void> {
   return ytApiPromise;
 }
 
+export const DEFAULT_FALLBACK_YOUTUBE_VIDEO_ID = '4xDzrJKXOOY';
+
+export const VERIFIED_EMBEDDABLE_FALLBACK_IDS = [
+  '4xDzrJKXOOY',
+  'LuKwFajn37U',
+  'gCNeDWCI0vo',
+  'aqz-KE-bpKQ',
+  'RyUoz0-hRLk',
+];
+
 export const VERIFIED_YOUTUBE_FEEDS = [
   {
-    id: 'yt-spacex-earth',
-    videoId: '21X5lGlDOfg',
-    title: 'NASA Live: Earth from Space & ISS Space Station Stream',
-    category: 'Tech',
+    id: 'yt-lofi-synth',
+    videoId: '4xDzrJKXOOY',
+    title: '24/7 Synthwave & Tech Focus Live Stream',
+    category: 'Business',
+    contentType: 'business' as const,
+    description: 'Continuous verified embeddable 24/7 studio radio & focus stream.',
+    durationMinutes: 180,
+  },
+  {
+    id: 'yt-dw-news',
+    videoId: 'LuKwFajn37U',
+    title: 'DW News Global Livestream (YouTube Live)',
+    category: 'News',
+    contentType: 'business' as const,
+    description: '24/7 international news, business briefings, and live world reporting.',
+    durationMinutes: 180,
+  },
+  {
+    id: 'yt-aljazeera-en',
+    videoId: 'gCNeDWCI0vo',
+    title: 'Al Jazeera English 24/7 Live News Stream',
+    category: 'News',
     contentType: 'podcast' as const,
-    description: 'Continuous 4K live view of Earth from the International Space Station.',
-    durationMinutes: 120,
+    description: 'Live global breaking news coverage and documentary programming.',
+    durationMinutes: 180,
   },
   {
     id: 'yt-studio-live',
     videoId: 'RyUoz0-hRLk',
-    title: 'Apex Network 24/7 Live Broadcast (YouTube Studio Ingest)',
-    category: 'Business',
-    contentType: 'business' as const,
-    description: 'Real-time linear broadcast stream connected directly to YouTube Studio.',
-    durationMinutes: 180,
-  },
-  {
-    id: 'yt-bloomberg-live',
-    videoId: 'dp8PhLsUcFE',
-    title: 'Bloomberg Global Financial & AI Markets 24/7 Live Stream',
-    category: 'Business',
-    contentType: 'business' as const,
-    description: 'Continuous global market intelligence, technology enterprise reports, and real-time news desk.',
-    durationMinutes: 180,
-  },
-  {
-    id: 'yt-lofi-beats',
-    videoId: 'jfKfPfyJRdk',
-    title: 'Lofi Girl Live: Synthwave & Beats to Code/Relax to',
-    category: 'Podcast',
+    title: 'Book Kaaro TV Network Studio Feed (YouTube)',
+    category: 'Entertainment',
     contentType: 'podcast' as const,
-    description: '24/7 continuous ambient audio & video playout stream.',
+    description: 'Live broadcast channel feed connected to YouTube Studio.',
     durationMinutes: 180,
+  },
+  {
+    id: 'yt-bbb-4k',
+    videoId: 'aqz-KE-bpKQ',
+    title: '4K 60fps Master Cinema Showcase (Blender Open Movie)',
+    category: 'Movies',
+    contentType: 'podcast' as const,
+    description: 'Official 4K 60fps open cinema broadcast test & movie showcase.',
+    durationMinutes: 60,
   },
 ];
